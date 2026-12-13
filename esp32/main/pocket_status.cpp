@@ -19,6 +19,7 @@
 #include "nvs.h"
 #include "freertos/semphr.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <cstdio>
 extern "C" {
@@ -29,6 +30,7 @@ extern "C" {
 #include "pocket_quotes.h"
 #include "pocket_caption_history.h"
 #include "pocket_apps.h"
+#include "pocket_app_graphics.h"
 #include "pocket_pomodoro.h"
 #endif
 }
@@ -59,6 +61,9 @@ int64_t caption_updated_us=0; // when the newest Muse caption arrived
 enum classic_view_t {VIEW_MAIN,VIEW_APPS,VIEW_INFO,VIEW_POMO};
 classic_view_t classic_view=VIEW_MAIN;
 int selected_app=0;
+int active_app=-1; // pocket_app_id_t showing its graphic on main layout, -1 = character
+bool pending_wave=false; // caption arrived in an app: wave once back on main
+int64_t wave_until_us=0; int wave_phase=0; int64_t wave_phase_us=0;
 pocket_pomodoro_t pomodoro{}; bool pomodoro_ready=false;
 int pomodoro_shown_minutes=-1;
 #endif
@@ -245,6 +250,49 @@ void classic_footer(const char* primary,const char* secondary) {
         text(secondary,(W-std::min(len,74)*6)/2,780,1,74);
     }
 }
+// Embedded per-app graphic (480x480 1bpp, 1=white), nearest-neighbour
+// scaled into a square at (x,y). Full size on the main layout; smaller
+// above the content of full-screen views. Works offline; the character
+// canvas is only replaced while the app is active.
+void draw_app_art(pocket_art_id_t art,int x,int y,int size) {
+    const uint8_t* bits=pocket_app_art[art];
+    for(int row=0;row<size;++row) {
+        int sy=row*POCKET_APP_ART_SIZE/size;
+        for(int col=0;col<size;++col) {
+            int sx=col*POCKET_APP_ART_SIZE/size;
+            bool white=bits[sy*(POCKET_APP_ART_SIZE/8)+sx/8]&(0x80>>(sx%8));
+            if(x+col>=0&&x+col<W&&y+row>=0&&y+row<H)
+                canvas[(y+row)*W+x+col]=white?255:0;
+        }
+    }
+}
+// Jolly wave: the character pixels are Muse-pushed, so the wave is an
+// overlay in the canvas corner — a raised hand with motion arcs,
+// alternating tilt. Drawn over a white disc so it stays readable
+// whatever the character art is; the character itself is untouched.
+void draw_wave_overlay() {
+    int cx=408+(wave_phase?10:-6), cy=AVATAR_Y+62;
+    for(int row=-58;row<=58;++row) for(int col=-58;col<=58;++col)
+        if(col*col+row*row<=58*58) {
+            int px=cx+col,py=cy+row;
+            if(px>=0&&px<W&&py>=0&&py<H) canvas[py*W+px]=255;
+        }
+    // motion arcs, alternating radius with the phase
+    for(int i=0;i<2;++i) {
+        int r=44+i*16+(wave_phase?5:-5);
+        for(int a=-70;a<=30;++a) {
+            double rad=a*3.14159265/180.0;
+            int px=cx+int(r*cos(rad)),py=cy+int(r*sin(rad));
+            rect(px-3,py-3,7,7,0);
+        }
+    }
+    // palm + fingers, tilted by phase
+    int tilt=wave_phase?8:-8;
+    rect(cx-17,cy-6,34,40,0);
+    rect(cx-13,cy+2,26,26,255);
+    for(int f=0;f<4;++f) rect(cx-16+f*9+tilt*(f-1)/2,cy-38,7,34,0);
+    rect(cx+16+tilt/2,cy-14,16,8,0); // thumb
+}
 #endif
 void compose() {
     memset(canvas,255,W*H);
@@ -256,61 +304,64 @@ void compose() {
     }
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
     if(classic_view==VIEW_APPS) {
-        centred("Apps",65,4);
+        centred("Apps",52,4);
+        draw_app_art(POCKET_ART_LAUNCHER,(W-220)/2,92,220);
+        centred(pocket_apps[selected_app].hint,322,2);
         for(size_t i=0;i<pocket_app_count;++i) {
-            int y=150+(int)i*68;
-            if((int)i==selected_app) {rect(14,y,W-28,3,0);rect(14,y+54,W-28,3,0);text(">",22,y+14,3);}
-            text(pocket_apps[i].name,48,y+8,2);
-            text(pocket_apps[i].hint,48,y+34,1);
+            int y=356+(int)i*46;
+            if((int)i==selected_app) {rect(14,y,W-28,3,0);rect(14,y+38,W-28,3,0);text(">",22,y+8,3);}
+            text(pocket_apps[i].name,48,y+10,2);
         }
         classic_footer("CONFIRM Open   BACK Exit",
                        "BOTTOM L/R Move - SIDE R Next - POWER Open");
         return;
     }
     if(classic_view==VIEW_INFO) {
-        centred("Info",65,4);
+        centred("Info",52,4);
+        draw_app_art(POCKET_ART_INFO,(W-190)/2,92,190);
         char line[64];
         snprintf(line,sizeof(line),"Battery: %s",battery>=0?"":"--%");
         if(battery>=0) snprintf(line,sizeof(line),"Battery: %d%%",battery);
-        text(line,48,180,2);
+        text(line,48,310,2);
         snprintf(line,sizeof(line),"Connection: %s",connection(state));
-        text(line,48,240,2);
+        text(line,48,362,2);
         snprintf(line,sizeof(line),"Muse: %s",title);
-        text(line,48,300,2);
+        text(line,48,414,2);
         if(caption_updated_us>0) {
             int64_t mins=(esp_timer_get_time()-caption_updated_us)/60000000;
             if(mins<1) snprintf(line,sizeof(line),"Caption: just now");
             else if(mins<60) snprintf(line,sizeof(line),"Caption: %lldm ago",(long long)mins);
             else snprintf(line,sizeof(line),"Caption: %lldh ago",(long long)(mins/60));
         } else snprintf(line,sizeof(line),"Caption: none yet");
-        text(line,48,360,2);
+        text(line,48,466,2);
         snprintf(line,sizeof(line),"Captions kept: %d",caption_history.count);
-        text(line,48,420,2);
+        text(line,48,518,2);
         snprintf(line,sizeof(line),"Refresh: every %ds",cadence);
-        text(line,48,480,2);
+        text(line,48,570,2);
         snprintf(line,sizeof(line),"Recovery: %s",recovery?"CrossPoint ready":"not verified");
-        text(line,48,540,2);
+        text(line,48,622,2);
         classic_footer("CONFIRM Ask Muse   BACK Apps",
                        "BOTTOM R Quote - BOTTOM L History - POWER Ask Muse");
         return;
     }
     if(classic_view==VIEW_POMO) {
-        centred("Pomodoro",65,4);
+        centred("Pomodoro",52,4);
+        draw_app_art(POCKET_ART_POMODORO,(W-230)/2,92,230);
         const char* phase=pomodoro.phase==POCKET_POMO_FOCUS?"Focus"
             :pomodoro.phase==POCKET_POMO_BREAK?"Break"
             :pomodoro.phase==POCKET_POMO_PAUSED?"Paused"
             :pomodoro.phase==POCKET_POMO_DONE
                 ?(pomodoro.resume_phase==POCKET_POMO_FOCUS?"Focus done!":"Break done!")
                 :"Ready";
-        centred(phase,180,3);
+        centred(phase,340,3);
         char mins[16];
         snprintf(mins,sizeof(mins),"%d min",
                  pocket_pomodoro_display_minutes(&pomodoro,esp_timer_get_time()/1000));
-        centred(mins,300,5);
+        centred(mins,400,5);
         char line[64];
         snprintf(line,sizeof(line),"Focus %dm / Break %dm",
                  pomodoro.focus_minutes,pomodoro.break_minutes);
-        centred(line,460,2);
+        centred(line,500,2);
         const char* primary=pomodoro.phase==POCKET_POMO_IDLE?"CONFIRM Start   BACK Apps"
             :pomodoro.phase==POCKET_POMO_PAUSED?"CONFIRM Resume   BACK Apps"
             :pomodoro.phase==POCKET_POMO_DONE?"CONFIRM Next   BACK Apps"
@@ -323,7 +374,10 @@ void compose() {
     }
 #endif
     if(menu) {
-        centred("Settings",65,4);
+        centred("Settings",52,4);
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+        draw_app_art(POCKET_ART_SETTINGS,(W-190)/2,92,190);
+#endif
         char rows[MENU_ROWS][64];
 #if !CONFIG_POCKET_BOARD_X4_CLASSIC
         snprintf(rows[ROW_BRIGHTNESS],64,"Brightness: %d%%",brightness);
@@ -335,8 +389,13 @@ void compose() {
         snprintf(rows[ROW_RECOVERY],64,"%s",recovery?"Return to CrossPoint":"CrossPoint not verified");
         snprintf(rows[ROW_BACK],64,"Back to Muse");
         for(int i=0;i<MENU_ROWS;++i) {
-            if(i==selected) {rect(14,156+i*72,W-28,3,0);rect(14,210+i*72,W-28,3,0);text(">",22,172+i*72,3);}
-            text(rows[i],48,174+i*72,2);
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+            int y=306+i*72; // below the Settings graphic
+#else
+            int y=156+i*72;
+#endif
+            if(i==selected) {rect(14,y,W-28,3,0);rect(14,y+54,W-28,3,0);text(">",22,y+16,3);}
+            text(rows[i],48,y+18,2);
         }
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
         if(selected==ROW_RECOVERY)
@@ -358,12 +417,31 @@ void compose() {
 #endif
         return;
     }
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+    if(active_app>=0) centred(pocket_apps[active_app].name,60,4);
+    else centred(title,60,4);
+    if(active_app>=0)
+        draw_app_art(pocket_art_for_app(pocket_apps[active_app].id),0,AVATAR_Y,AVATAR);
+    else if(custom_avatar) memcpy(canvas+AVATAR_Y*W,avatar,AVATAR*W);
+    else default_character();
+    if(active_app<0&&esp_timer_get_time()<wave_until_us) draw_wave_overlay();
+#else
     centred(title,60,4);
     if(custom_avatar) memcpy(canvas+AVATAR_Y*W,avatar,AVATAR*W);
     else default_character();
+#endif
     rect(24,603,W-48,2,0);
     wrapped(status,625);
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
+    if(active_app>=0) {
+        const char* secondary=
+            pocket_apps[active_app].id==POCKET_APP_QUOTES
+                ?"BOTTOM R Another quote - BOTTOM L History"
+            :pocket_apps[active_app].id==POCKET_APP_HISTORY
+                ?"BOTTOM L Older caption - BOTTOM R Quote"
+                :"BOTTOM R Quote - BOTTOM L History";
+        classic_footer("BACK Character   CONFIRM Apps",secondary);
+    } else
     classic_footer(state==LED_STATE_WS_CONNECTED
                        ?"CONFIRM Apps   BOTTOM R Quote"
                        :connection(state),
@@ -390,7 +468,8 @@ void render_task(void*) {
         int64_t now=esp_timer_get_time();
         bool immediate=menu||sleeping||force_full||requested_frame>finished_frame;
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
-        immediate=immediate||classic_view!=VIEW_MAIN;
+        immediate=immediate||classic_view!=VIEW_MAIN||active_app>=0
+            ||now<wave_until_us; // wave frames bypass caption cadence
 #endif
         if(!immediate && last_status_us>last_draw_us && now-last_draw_us<cadence*1000000LL) {
             wait=pdMS_TO_TICKS(std::max<int64_t>(1,(cadence*1000000LL-(now-last_draw_us))/1000));
@@ -464,7 +543,13 @@ void activate() {
         toast_until_us=esp_timer_get_time()+4000000;
 #endif
         break;
-    case ROW_BACK: menu=false;force_full=true;break;
+    case ROW_BACK: menu=false;force_full=true;
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+        if(pending_wave&&!sleeping){pending_wave=false;
+            wave_until_us=esp_timer_get_time()+2100000;wave_phase=0;
+            wave_phase_us=esp_timer_get_time();}
+#endif
+        break;
     }
     xSemaphoreGive(lock_);notify();
 }
@@ -486,6 +571,7 @@ void classic_ask_muse(int kind) { // 1 status, 2 status+character, 3 weather, 4 
 }
 void classic_quote() { // local, offline: cute/ironic reading quote as caption
     xSemaphoreTake(lock_,portMAX_DELAY);
+    active_app=POCKET_APP_QUOTES;force_full=true;
     quote_index=pocket_quote_next(quote_index,esp_random());
     snprintf(status,sizeof(status),"%s",pocket_quotes[quote_index]);
     history_age=0; // Bottom Left still starts from the newest Muse caption
@@ -496,6 +582,7 @@ void classic_caption_history() { // cycle newest -> older -> newest ...
     xSemaphoreTake(lock_,portMAX_DELAY);
     int count=caption_history.count;
     if(count==0) {xSemaphoreGive(lock_);classic_toast("No captions yet");return;}
+    active_app=POCKET_APP_HISTORY;force_full=true;
     history_age=(history_age+1)%count;
     snprintf(status,sizeof(status),"%s",
              pocket_caption_history_get(&caption_history,history_age));
@@ -521,32 +608,46 @@ void classic_info_toast() { // battery, connection, caption freshness
     else snprintf(msg,sizeof(msg),"Battery --%% - %s%s",connection(s),age);
     classic_toast(msg);
 }
+// Show a main-layout app: its graphic fills the character canvas until
+// BACK returns to the character. Caption updates keep the graphic.
+void classic_show_app(pocket_app_id_t id) {
+    xSemaphoreTake(lock_,portMAX_DELAY);
+    classic_view=VIEW_MAIN;active_app=id;force_full=true;
+    xSemaphoreGive(lock_);notify();
+}
+// Back to the character on the main screen; wave once if a caption
+// arrived while an app/view was up.
+void classic_exit_to_main() {
+    xSemaphoreTake(lock_,portMAX_DELAY);
+    classic_view=VIEW_MAIN;active_app=-1;force_full=true;
+    if(pending_wave&&!sleeping) {
+        pending_wave=false;
+        wave_until_us=esp_timer_get_time()+2100000;wave_phase=0;
+        wave_phase_us=esp_timer_get_time();
+    }
+    xSemaphoreGive(lock_);notify();
+}
 void classic_launch_app(pocket_app_id_t id) {
     switch(id) {
     case POCKET_APP_STATUS:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
-        classic_ask_muse(1);break;
+        classic_show_app(id);classic_ask_muse(1);break;
     case POCKET_APP_QUOTES:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
-        classic_quote();classic_toast("BOTTOM R: another quote");break;
+        classic_show_app(id);classic_quote();classic_toast("BOTTOM R: another quote");break;
     case POCKET_APP_WEATHER:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
-        classic_ask_muse(3);break;
+        classic_show_app(id);classic_ask_muse(3);break;
     case POCKET_APP_BRIEF:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
-        classic_ask_muse(4);break;
+        classic_show_app(id);classic_ask_muse(4);break;
     case POCKET_APP_HISTORY:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
-        classic_caption_history();break;
+        classic_show_app(id);classic_caption_history();break;
     case POCKET_APP_POMODORO:
         xSemaphoreTake(lock_,portMAX_DELAY);
         if(!pomodoro_ready){pocket_pomodoro_init(&pomodoro);pomodoro_ready=true;}
-        classic_view=VIEW_POMO;force_full=true;xSemaphoreGive(lock_);notify();break;
+        classic_view=VIEW_POMO;active_app=-1;force_full=true;xSemaphoreGive(lock_);notify();break;
     case POCKET_APP_INFO:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_INFO;force_full=true;
+        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_INFO;active_app=-1;force_full=true;
         xSemaphoreGive(lock_);notify();break;
     case POCKET_APP_SETTINGS:
-        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;menu=true;selected=0;
+        xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;active_app=-1;menu=true;selected=0;
         xSemaphoreGive(lock_);notify();break;
     }
 }
@@ -555,7 +656,7 @@ void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (holds handled b
         if(key==2) {xSemaphoreTake(lock_,portMAX_DELAY);selected=(selected+1)%MENU_ROWS;xSemaphoreGive(lock_);notify();}
         else if(key==5) {xSemaphoreTake(lock_,portMAX_DELAY);selected=(selected+MENU_ROWS-1)%MENU_ROWS;xSemaphoreGive(lock_);notify();}
         else if(key==8) activate();
-        else if(key==9) {xSemaphoreTake(lock_,portMAX_DELAY);menu=false;force_full=true;xSemaphoreGive(lock_);notify();}
+        else if(key==9) {xSemaphoreTake(lock_,portMAX_DELAY);menu=false;xSemaphoreGive(lock_);classic_exit_to_main();}
         return;
     }
     xSemaphoreTake(lock_,portMAX_DELAY);classic_view_t view=classic_view;xSemaphoreGive(lock_);
@@ -563,12 +664,12 @@ void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (holds handled b
         if(key==2) {xSemaphoreTake(lock_,portMAX_DELAY);selected_app=pocket_app_nav(selected_app,+1);xSemaphoreGive(lock_);notify();}
         else if(key==5) {xSemaphoreTake(lock_,portMAX_DELAY);selected_app=pocket_app_nav(selected_app,-1);xSemaphoreGive(lock_);notify();}
         else if(key==8) classic_launch_app(pocket_apps[selected_app].id);
-        else if(key==9) {xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;force_full=true;xSemaphoreGive(lock_);notify();}
+        else if(key==9) classic_exit_to_main();
     } else if(view==VIEW_INFO) {
         if(key==9) {xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_APPS;xSemaphoreGive(lock_);notify();}
-        else if(key==8) {xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);classic_ask_muse(1);}
-        else if(key==2) {xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);classic_quote();}
-        else if(key==5) {xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);classic_caption_history();}
+        else if(key==8) classic_launch_app(POCKET_APP_STATUS);
+        else if(key==2) {classic_show_app(POCKET_APP_QUOTES);classic_quote();}
+        else if(key==5) {classic_show_app(POCKET_APP_HISTORY);classic_caption_history();}
     } else if(view==VIEW_POMO) {
         int64_t now_ms=esp_timer_get_time()/1000;
         const char* feedback=nullptr;
@@ -587,11 +688,15 @@ void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (holds handled b
         if(key==2) classic_quote();
         else if(key==5) classic_caption_history();
         else if(key==8) { // Confirm opens the mini-app launcher
-            xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_APPS;force_full=true;
+            xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_APPS;active_app=-1;force_full=true;
             xSemaphoreGive(lock_);notify();
         }
-        else if(key==9) { // open Settings on the recovery row; hold to actually return
-            xSemaphoreTake(lock_,portMAX_DELAY);menu=true;selected=ROW_RECOVERY;xSemaphoreGive(lock_);notify();
+        else if(key==9) {
+            xSemaphoreTake(lock_,portMAX_DELAY);bool in_app=active_app>=0;xSemaphoreGive(lock_);
+            if(in_app) classic_exit_to_main(); // BACK: app graphic -> character
+            else { // open Settings on the recovery row; hold to actually return
+                xSemaphoreTake(lock_,portMAX_DELAY);menu=true;selected=ROW_RECOVERY;xSemaphoreGive(lock_);notify();
+            }
         }
     }
 }
@@ -609,7 +714,7 @@ void input_task(void*) {
             if(menu) selected=(selected+1)%MENU_ROWS;
             else if(classic_view==VIEW_APPS) selected_app=pocket_app_nav(selected_app,+1);
             else if(classic_view!=VIEW_MAIN) classic_view=VIEW_APPS;
-            else {menu=true;selected=0;}
+            else {menu=true;selected=0;active_app=-1;}
             xSemaphoreGive(lock_);notify();
 #else
             xSemaphoreTake(lock_,portMAX_DELAY);
@@ -653,14 +758,16 @@ void input_task(void*) {
                 if(keys[k]==9&&down&&!hold_fired[k]&&now-key_down[k]>=3000000) {
                     hold_fired[k]=true;
                     xSemaphoreTake(lock_,portMAX_DELAY);
-                    bool restore=!menu&&classic_view==VIEW_MAIN&&recovery;
+                    bool restore=!menu&&classic_view==VIEW_MAIN&&active_app<0&&recovery;
                     xSemaphoreGive(lock_);
                     if(restore) pocket_return_to_crosspoint();
                     else {
                         xSemaphoreTake(lock_,portMAX_DELAY);
                         bool in_menu=menu;classic_view_t view=classic_view;
                         xSemaphoreGive(lock_);
+                        xSemaphoreTake(lock_,portMAX_DELAY);bool in_app=active_app>=0;xSemaphoreGive(lock_);
                         classic_toast(in_menu?"BACK exits Settings"
+                                      :in_app?"BACK returns to character first"
                                       :view==VIEW_MAIN?"CrossPoint not verified"
                                       :"BACK goes to Apps");
                     }
@@ -669,7 +776,7 @@ void input_task(void*) {
                 if(keys[k]==8&&down&&!hold_fired[k]&&now-key_down[k]>=3000000) {
                     hold_fired[k]=true;
                     xSemaphoreTake(lock_,portMAX_DELAY);
-                    bool main_view=!menu&&classic_view==VIEW_MAIN;
+                    bool main_view=!menu&&classic_view==VIEW_MAIN&&active_app<0;
                     xSemaphoreGive(lock_);
                     if(main_view) classic_ask_muse(2);
                     else classic_toast("Hold CONFIRM: status, on main screen");
@@ -695,6 +802,15 @@ void input_task(void*) {
                 } else if(in_pomo&&mins!=pomodoro_shown_minutes) {
                     pomodoro_shown_minutes=mins;notify();
                 }
+            }
+            // Wave animation: alternate the overlay tilt every 350ms
+            // for ~2.1s (6 frames), then one clean redraw.
+            if(wave_until_us&&now<wave_until_us&&now-wave_phase_us>=350000) {
+                xSemaphoreTake(lock_,portMAX_DELAY);
+                wave_phase^=1;wave_phase_us=now;xSemaphoreGive(lock_);notify();
+            } else if(wave_until_us&&now>=wave_until_us) {
+                xSemaphoreTake(lock_,portMAX_DELAY);wave_until_us=0;force_full=true;
+                xSemaphoreGive(lock_);notify();
             }
             if(toast[0]&&now>=toast_until_us) {
                 xSemaphoreTake(lock_,portMAX_DELAY);toast[0]=0;xSemaphoreGive(lock_);notify();
@@ -796,6 +912,16 @@ extern "C" void pocket_set_status(const char* value) {
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
     pocket_caption_history_push(&caption_history,status);
     history_age=0;caption_updated_us=last_status_us;
+    // New caption: wave now on the character screen, else queue one
+    // wave for the return to main. The app graphic stays up meanwhile.
+    switch(pocket_wave_on_caption(sleeping,!menu&&classic_view==VIEW_MAIN,
+                                  active_app>=0)) {
+    case POCKET_WAVE_NOW:
+        wave_until_us=last_status_us+2100000;wave_phase=0;
+        wave_phase_us=last_status_us;force_full=true;break;
+    case POCKET_WAVE_PENDING: pending_wave=true;break;
+    case POCKET_WAVE_NONE: break;
+    }
 #endif
     xSemaphoreGive(lock_);notify();
 }

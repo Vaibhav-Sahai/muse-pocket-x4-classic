@@ -18,6 +18,7 @@ HARNESS = r"""
 #include "pocket_caption_history.h"
 #include "pocket_apps.h"
 #include "pocket_pomodoro.h"
+#include "pocket_app_graphics.h"
 
 int main(void) {
     // Quotes: count, ASCII, caption fit, no immediate repeats.
@@ -97,6 +98,45 @@ int main(void) {
     pocket_pomodoro_confirm(&p, 0);
     pocket_pomodoro_reset(&p);
     assert(p.phase == POCKET_POMO_IDLE);
+
+    // App graphics: every app maps to a distinct embedded bitmap,
+    // plus the launcher; bitmaps are 480x480 1bpp and non-blank.
+    assert(POCKET_ART_COUNT == 9);
+    assert(POCKET_APP_ART_BYTES == 480 * 480 / 8);
+    int seen[POCKET_ART_COUNT] = {0};
+    for (size_t i = 0; i < pocket_app_count; i++) {
+        pocket_art_id_t art = pocket_art_for_app(pocket_apps[i].id);
+        assert(art >= 0 && art < POCKET_ART_COUNT);
+        assert(!seen[art]); // distinct graphic per app
+        seen[art] = 1;
+    }
+    assert(!seen[POCKET_ART_LAUNCHER]);
+    for (int a = 0; a < POCKET_ART_COUNT; a++) {
+        long black = 0;
+        for (int i = 0; i < POCKET_APP_ART_BYTES; i++) {
+            uint8_t b = pocket_app_art[a][i];
+            for (int bit = 0; bit < 8; bit++) if (!(b & (0x80 >> bit))) black++;
+        }
+        // Bold line art: present but mostly white (not a filled blob).
+        assert(black > 3000 && black < 480 * 480 / 3);
+    }
+    // Main-layout apps keep graphic + caption; full-screen views scale it.
+    assert(pocket_app_uses_main_layout(POCKET_APP_STATUS));
+    assert(pocket_app_uses_main_layout(POCKET_APP_QUOTES));
+    assert(pocket_app_uses_main_layout(POCKET_APP_WEATHER));
+    assert(pocket_app_uses_main_layout(POCKET_APP_BRIEF));
+    assert(pocket_app_uses_main_layout(POCKET_APP_HISTORY));
+    assert(!pocket_app_uses_main_layout(POCKET_APP_POMODORO));
+    assert(!pocket_app_uses_main_layout(POCKET_APP_INFO));
+    assert(!pocket_app_uses_main_layout(POCKET_APP_SETTINGS));
+
+    // Wave on caption: now on character screen, pending inside an
+    // app/view, never while sleeping.
+    assert(pocket_wave_on_caption(0, 1, 0) == POCKET_WAVE_NOW);
+    assert(pocket_wave_on_caption(0, 1, 1) == POCKET_WAVE_PENDING);
+    assert(pocket_wave_on_caption(0, 0, 0) == POCKET_WAVE_PENDING);
+    assert(pocket_wave_on_caption(1, 1, 0) == POCKET_WAVE_NONE);
+    assert(pocket_wave_on_caption(1, 0, 1) == POCKET_WAVE_NONE);
 
     printf("all pocket visibility logic tests passed\n");
     return 0;
