@@ -215,9 +215,20 @@ DisplayControllerVerdict probeX3DisplayController(const EpdProbePins& p, uint8_t
   releaseDisplayPins(p);
 
   const uint8_t id = g_probeDiag.ver[2];
+#if FREEINK_DEVICE_X4CLASSIC
+  // X4 Classic stock ID table (FreeInk xteink-x4c-support.md): 0x01/0x40 are
+  // UC8179, 0x02/0x68/0x69/0x41/0x42 are UC8279. A floating bus (SSD1677
+  // unit) reads 0xFF and keeps the profile default, as on the X4 Pro path.
+  const bool uc81xx = id == 0x01 || id == 0x40 || id == 0x02 || id == 0x68 ||
+                      id == 0x69 || id == 0x41 || id == 0x42;
+  const auto verdict = uc81xx    ? DisplayControllerVerdict::Uc81xxConfirmed
+                       : id == 0xFF ? DisplayControllerVerdict::PrimaryAssumed
+                                    : DisplayControllerVerdict::Inconclusive;
+#else
   const auto verdict = id == 0x66 ? DisplayControllerVerdict::Uc81xxConfirmed
                        : id == 0xFF ? DisplayControllerVerdict::PrimaryAssumed
                                     : DisplayControllerVerdict::Inconclusive;
+#endif
   g_probeDiag.verdict = static_cast<uint8_t>(verdict);
   if (verBytes) memcpy(verBytes, g_probeDiag.ver, 5);
   if (flg) *flg = 0;  // not read by the stock X3 protocol
@@ -321,6 +332,12 @@ DisplayControllerVerdict detectXteinkDisplayController(uint8_t verBytes[5], uint
 #if FREEINK_DEVICE_X3
   if (BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ||
       BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3Uc8279) {
+    return probeX3DisplayController(p, verBytes, flg);
+  }
+#endif
+#if FREEINK_DEVICE_X4CLASSIC
+  // The X4 Classic stock firmware uses the same single-pass VER protocol.
+  if (BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4Classic) {
     return probeX3DisplayController(p, verBytes, flg);
   }
 #endif

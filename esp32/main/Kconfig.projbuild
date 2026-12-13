@@ -207,6 +207,17 @@ menu "ESP32 Device SDK"
             bool "No status LED"
     endchoice
 
+    config POCKET_BOARD_X4_CLASSIC
+        bool "Xteink X4 Classic board (no touch, no frontlight)"
+        depends on HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+        help
+            Build the Pocket companion for the Xteink X4 Classic instead of
+            the X4 Pro: different EPD DC/RST/BUSY pins, no GT911 touch, no
+            frontlight PWM (GPIO8/GPIO9 are Confirm/Back buttons), and the
+            recovery pin targets the CrossPoint 2.0.0 x4c image. The LED
+            backend choice above stays the Pocket backend; this flag only
+            selects the physical board wiring.
+
     config HOMEHUB_LED_RGB_ORDER
         bool "Addressable LED takes red first (RGB order)"
         depends on HOMEHUB_LED_BACKEND_DEVKIT_GPIO27

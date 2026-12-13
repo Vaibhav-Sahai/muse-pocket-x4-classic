@@ -4,4 +4,8 @@ idf_component_register(
          "src/driver/Uc8279X4Driver.cpp"
     INCLUDE_DIRS "include" "compat" "src"
     REQUIRES esp_driver_spi esp_driver_gpio esp_timer esp_rom)
-target_compile_definitions(${COMPONENT_LIB} PUBLIC FREEINK_DEVICE_X4PRO=1 BOARD_HAS_PSRAM=1)
+if(CONFIG_POCKET_BOARD_X4_CLASSIC)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC FREEINK_DEVICE_X4CLASSIC=1 BOARD_HAS_PSRAM=1)
+else()
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC FREEINK_DEVICE_X4PRO=1 BOARD_HAS_PSRAM=1)
+endif()
