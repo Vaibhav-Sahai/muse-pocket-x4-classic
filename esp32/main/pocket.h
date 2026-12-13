@@ -13,6 +13,8 @@ void pocket_image_begin(void);
 void pocket_image_abort(void);
 bool pocket_image_complete(void);
 void pocket_set_status(const char* text);
+// Transient on-screen feedback line (X4 Classic footer; no-op on X4 Pro).
+void pocket_toast(const char* text);
 void pocket_set_frontlight(int brightness, int warmth);
 // Ask the paired Muse (over /chat/stream, like the setup request) to push
 // a caption. kind: 1 = current activity, 2 = activity + character redraw,

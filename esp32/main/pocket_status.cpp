@@ -81,7 +81,12 @@ const char* connection(led_state_t s) {
     switch(s) {
     case LED_STATE_SETUP_IDLE: case LED_STATE_BLE_ADVERTISING: return "Open Muse > Add gadget";
     case LED_STATE_BLE_CONNECTED: return "Phone connected";
-    case LED_STATE_PAIRING_CONFIRM_REQUIRED: return "Press LEFT to confirm";
+    case LED_STATE_PAIRING_CONFIRM_REQUIRED:
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+        return "Press SIDE L to confirm";
+#else
+        return "Press LEFT to confirm";
+#endif
     case LED_STATE_WS_CONNECTED: return "Connected to Muse";
     case LED_STATE_WS_DISCONNECTED: return "Reconnecting";
     case LED_STATE_UNPAIRED: return "Pairing required";
@@ -218,6 +223,29 @@ void default_character() {
         rect(x0+x*scale,y0+y*scale,scale,scale,c?luma((be>>8)|(be<<8)):255);
     }
 }
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+// Consistent footer hint bar (Apple HIG, adapted to button-only e-ink):
+// Clarity — the primary action and its button are named in plain verbs;
+// Discoverability — long-press paths are hinted, never the only path;
+// Consistency — BACK always exits, CONFIRM always opens/confirms, the
+// bottom pair always moves previous/next in lists; Feedback — a toast
+// takes the primary slot so every press visibly answers; Deference —
+// hints stay in this small footer, below the character and caption.
+// Primary line is scale 2 (<=37 chars), secondary scale 1 (<=74 chars),
+// both inside the 480px width with margins.
+void classic_footer(const char* primary,const char* secondary) {
+    rect(24,742,W-48,2,0);
+    if(toast[0]&&esp_timer_get_time()<toast_until_us) {
+        int len=strlen(toast);
+        if(len<=37) centred(toast,752,2);
+        else text(toast,(W-std::min(len,74)*6)/2,756,1,74);
+    } else centred(primary,752,2);
+    if(secondary) {
+        int len=strlen(secondary);
+        text(secondary,(W-std::min(len,74)*6)/2,780,1,74);
+    }
+}
+#endif
 void compose() {
     memset(canvas,255,W*H);
     char bat[20]; snprintf(bat,sizeof(bat),battery>=0?"%d%%":"--%%",battery);
@@ -235,9 +263,8 @@ void compose() {
             text(pocket_apps[i].name,48,y+8,2);
             text(pocket_apps[i].hint,48,y+34,1);
         }
-        text("BOTTOM: move  CONFIRM: open  BACK: exit",36,720,2);
-        if(toast[0]&&esp_timer_get_time()<toast_until_us) centred(toast,755,2);
-        else centred(connection(state),755,2);
+        classic_footer("CONFIRM Open   BACK Exit",
+                       "BOTTOM L/R Move - SIDE R Next - POWER Open");
         return;
     }
     if(classic_view==VIEW_INFO) {
@@ -263,7 +290,8 @@ void compose() {
         text(line,48,480,2);
         snprintf(line,sizeof(line),"Recovery: %s",recovery?"CrossPoint ready":"not verified");
         text(line,48,540,2);
-        text("BACK: apps  CONFIRM: ask Muse",48,720,2);
+        classic_footer("CONFIRM Ask Muse   BACK Apps",
+                       "BOTTOM R Quote - BOTTOM L History - POWER Ask Muse");
         return;
     }
     if(classic_view==VIEW_POMO) {
@@ -283,10 +311,14 @@ void compose() {
         snprintf(line,sizeof(line),"Focus %dm / Break %dm",
                  pomodoro.focus_minutes,pomodoro.break_minutes);
         centred(line,460,2);
-        text("CONFIRM: start/pause/next",48,640,2);
-        text("BOTTOM R: focus length (ready)",48,680,2);
-        text("BOTTOM L: reset  BACK: apps",48,720,2);
-        if(toast[0]&&esp_timer_get_time()<toast_until_us) centred(toast,755,2);
+        const char* primary=pomodoro.phase==POCKET_POMO_IDLE?"CONFIRM Start   BACK Apps"
+            :pomodoro.phase==POCKET_POMO_PAUSED?"CONFIRM Resume   BACK Apps"
+            :pomodoro.phase==POCKET_POMO_DONE?"CONFIRM Next   BACK Apps"
+            :"CONFIRM Pause   BACK Apps";
+        classic_footer(primary,
+                       pomodoro.phase==POCKET_POMO_IDLE
+                           ?"BOTTOM R Focus length - BOTTOM L Reset - POWER Start"
+                           :"BOTTOM L Reset - SIDE R Apps - POWER Pause/Resume");
         return;
     }
 #endif
@@ -307,8 +339,19 @@ void compose() {
             text(rows[i],48,174+i*72,2);
         }
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
-        text("RIGHT/BOTTOM: move  CONFIRM: change",30,720,2);
-        text("BACK: exit  Hold POWER on Return",24,753,2);
+        if(selected==ROW_RECOVERY)
+            classic_footer(recovery?"Hold POWER Return to CrossPoint"
+                                    :"CrossPoint not verified",
+                           "BOTTOM L/R Move - BACK Exit - CONFIRM Details");
+        else if(selected==ROW_SLEEP)
+            classic_footer("CONFIRM Sleep   BACK Exit",
+                           "BOTTOM L/R Move - SIDE R Next - POWER Sleep");
+        else if(selected==ROW_BACK)
+            classic_footer("CONFIRM Back to Muse   BACK Exit",
+                           "BOTTOM L/R Move - SIDE R Next - POWER Open");
+        else
+            classic_footer("CONFIRM Change   BACK Exit",
+                           "BOTTOM L/R Move - SIDE R Next - POWER Change");
 #else
         text("RIGHT: next  POWER: change",30,720,2);
         text("Hold POWER on Return to restore",24,753,2);
@@ -321,10 +364,10 @@ void compose() {
     rect(24,603,W-48,2,0);
     wrapped(status,625);
 #if CONFIG_POCKET_BOARD_X4_CLASSIC
-    if(toast[0]&&esp_timer_get_time()<toast_until_us) centred(toast,755,2);
-    else centred(connection(state),755,2);
-    text("CONFIRM: apps  BOTTOM R: quote",84,782,1);
-    text("BOTTOM L: past captions  RIGHT: settings",60,790,1);
+    classic_footer(state==LED_STATE_WS_CONNECTED
+                       ?"CONFIRM Apps   BOTTOM R Quote"
+                       :connection(state),
+                   "BACK Settings - BOTTOM L History - Hold BACK CrossPoint");
 #else
     centred(connection(state),755,2);
     text("RIGHT: settings",140,782,1);
@@ -413,7 +456,14 @@ void activate() {
     case ROW_REFRESH: for(int i=0;i<4;++i) if(cadence==cadences[i]) {cadence=cadences[(i+1)%4];break;} save_settings();break;
     case ROW_ORIENTATION: flipped=!flipped;force_full=true;save_settings();break;
     case ROW_SLEEP: xSemaphoreGive(lock_);sleep_now();return;
-    case ROW_RECOVERY: break; // Recovery requires a deliberate hold, never a tap.
+    case ROW_RECOVERY: // Recovery requires a deliberate hold, never a tap.
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+        snprintf(toast,sizeof(toast),"%s",
+                 recovery?"Hold POWER to return to CrossPoint"
+                          :"CrossPoint not verified - cannot return");
+        toast_until_us=esp_timer_get_time()+4000000;
+#endif
+        break;
     case ROW_BACK: menu=false;force_full=true;break;
     }
     xSemaphoreGive(lock_);notify();
@@ -478,7 +528,7 @@ void classic_launch_app(pocket_app_id_t id) {
         classic_ask_muse(1);break;
     case POCKET_APP_QUOTES:
         xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
-        classic_quote();classic_toast("Bottom R: another quote");break;
+        classic_quote();classic_toast("BOTTOM R: another quote");break;
     case POCKET_APP_WEATHER:
         xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);
         classic_ask_muse(3);break;
@@ -521,13 +571,18 @@ void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (holds handled b
         else if(key==5) {xSemaphoreTake(lock_,portMAX_DELAY);classic_view=VIEW_MAIN;xSemaphoreGive(lock_);classic_caption_history();}
     } else if(view==VIEW_POMO) {
         int64_t now_ms=esp_timer_get_time()/1000;
+        const char* feedback=nullptr;
         xSemaphoreTake(lock_,portMAX_DELAY);
         if(key==8) pocket_pomodoro_confirm(&pomodoro,now_ms);
-        else if(key==5) pocket_pomodoro_reset(&pomodoro);
-        else if(key==2) pocket_pomodoro_adjust(&pomodoro);
+        else if(key==5) {pocket_pomodoro_reset(&pomodoro);feedback="Timer reset";}
+        else if(key==2) {
+            if(pomodoro.phase==POCKET_POMO_IDLE) pocket_pomodoro_adjust(&pomodoro);
+            else feedback="Focus length: set while Ready";
+        }
         else if(key==9) classic_view=VIEW_APPS;
         pomodoro_shown_minutes=-1;
         xSemaphoreGive(lock_);notify();
+        if(feedback) classic_toast(feedback);
     } else { // main screen
         if(key==2) classic_quote();
         else if(key==5) classic_caption_history();
@@ -601,7 +656,14 @@ void input_task(void*) {
                     bool restore=!menu&&classic_view==VIEW_MAIN&&recovery;
                     xSemaphoreGive(lock_);
                     if(restore) pocket_return_to_crosspoint();
-                    else if(!menu) classic_toast("CrossPoint not verified");
+                    else {
+                        xSemaphoreTake(lock_,portMAX_DELAY);
+                        bool in_menu=menu;classic_view_t view=classic_view;
+                        xSemaphoreGive(lock_);
+                        classic_toast(in_menu?"BACK exits Settings"
+                                      :view==VIEW_MAIN?"CrossPoint not verified"
+                                      :"BACK goes to Apps");
+                    }
                 }
                 // Hold Confirm 3s on the main screen: status + character redraw.
                 if(keys[k]==8&&down&&!hold_fired[k]&&now-key_down[k]>=3000000) {
@@ -610,6 +672,7 @@ void input_task(void*) {
                     bool main_view=!menu&&classic_view==VIEW_MAIN;
                     xSemaphoreGive(lock_);
                     if(main_view) classic_ask_muse(2);
+                    else classic_toast("Hold CONFIRM: status, on main screen");
                 }
                 if(!down&&was_key[k]&&now-key_down[k]>=50000&&!hold_fired[k]) {
                     xSemaphoreTake(lock_,portMAX_DELAY);bool in_menu=menu;xSemaphoreGive(lock_);
@@ -735,6 +798,17 @@ extern "C" void pocket_set_status(const char* value) {
     history_age=0;caption_updated_us=last_status_us;
 #endif
     xSemaphoreGive(lock_);notify();
+}
+extern "C" void pocket_toast(const char* value) {
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+    if(!renderer||!value)return;
+    xSemaphoreTake(lock_,portMAX_DELAY);
+    snprintf(toast,sizeof(toast),"%s",value);
+    toast_until_us=esp_timer_get_time()+4000000;
+    xSemaphoreGive(lock_);notify();
+#else
+    (void)value; // Pro has no toast line; behavior unchanged.
+#endif
 }
 extern "C" void pocket_set_frontlight(int value,int temperature) {
     if(!renderer)return;

@@ -2125,6 +2125,7 @@ static void on_button_short_press(void) {
     if (link_pairing_confirmation_required()) {
         if (!ble_server_has_connection()) {
             ESP_LOGI(TAG, "button short-press ignored; no active BLE session");
+            pocket_toast("SIDE L: no phone connected yet");
             return;
         }
         uint32_t session_generation = link_pairing_confirm_active_session();
@@ -2141,10 +2142,12 @@ static void on_button_short_press(void) {
     }
 
     ESP_LOGI(TAG, "button short-press ignored; setup already complete");
+    pocket_toast("SIDE L: pairing/setup only");
 }
 
 static void on_button_double_press(void) {
     ESP_LOGI(TAG, "button double-press ignored");
+    pocket_toast("SIDE L: pairing/setup only");
 }
 
 static void on_button_long_press(void) {
