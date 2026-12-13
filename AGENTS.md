@@ -1,9 +1,11 @@
 # Working on Muse Pocket
 
-Muse Pocket is firmware for the **Xteink X4 Pro's ESP32-S3**. Its e-paper screen
-shows the user's paired Muse, a character image and a short activity caption.
-This repository retains SDK components and tools for other boards, but the
-supported product here is the X4 Pro. Use the Pocket build and SD-update route.
+Muse Pocket is firmware for the **Xteink X4 Pro and X4 Classic ESP32-S3**. Its
+e-paper screen shows the user's paired Muse, a character image and a short
+activity caption. This repository retains SDK components and tools for other
+boards, but the supported products here are the X4 Pro and X4 Classic. Use the
+Pocket build and SD-update route for the reader in hand; never install the
+other board's image.
 
 Read [README.md](README.md), then the guide relevant to the task:
 
@@ -25,13 +27,15 @@ Read [README.md](README.md), then the guide relevant to the task:
 | `esp32/main/image_fetch.c` | Image download and staged completion |
 | `esp32/components/xteink_epd` | Native ESP-IDF compatibility and FreeInk panel drivers |
 | `esp32/devices/sdkconfig.xteink-x4-pro` | X4 Pro build defaults |
+| `esp32/devices/sdkconfig.xteink-x4-classic` | X4 Classic build defaults |
 | `esp32/tools/pocket` | Build helper, private packager and focused tests |
 
 ## Boundaries that matter
 
-- Build with **ESP-IDF 6.0.1**, target **esp32s3**, and the X4 Pro overlay. The
-  SDK's default board is different. Other upstream board helpers are not the
-  X4 Pro installation path.
+- Build with **ESP-IDF 6.0.1**, target **esp32s3**, and the overlay for the
+  reader in hand (`build.sh` for X4 Pro, `build-classic.sh` for X4 Classic).
+  The SDK's default board is different. Other upstream board helpers are not
+  the Pocket installation path.
 - Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
   addresses into source, docs, logs or command arguments. Let the user enter
   their own SDK token through the packager's hidden prompt or trusted stdin.
@@ -40,10 +44,11 @@ Read [README.md](README.md), then the guide relevant to the task:
 - **Never use `idf.py flash`, a merged image or full-flash arguments on this
   reader.** Use CrossPoint's app-only SD updater. Leave the bootloader, partition
   table, eFuses, stock calibration and pairing storage alone.
-- Keep the exact CrossPoint 1.6.5 X4 Pro image in the other firmware slot. Boot
-  confirmation requires controls, a completed panel refresh and that image's
-  pinned digest. Do not weaken the check or confirm boot merely because Muse
-  connected. Remote Muse OTA stays disabled.
+- Keep the exact pinned CrossPoint image for the board in the other firmware
+  slot (1.6.5 X4 Pro, or 2.0.0 x4c on the Classic). Boot confirmation requires
+  controls, a completed panel refresh and that image's pinned digest. Do not
+  weaken the check or confirm boot merely because Muse connected. Remote Muse
+  OTA stays disabled.
 - The renderer owns the panel bus. Finish or fail an image transfer without
   corrupting the previous displayed character; wait for a completed frame before
   claiming success or sleeping.
@@ -52,9 +57,10 @@ Read [README.md](README.md), then the guide relevant to the task:
 
 ## Device operations
 
-Before transferring, confirm the user's actual X4 Pro and the URL displayed by
+Before transferring, confirm the user's actual reader and the URL displayed by
 its File Transfer screen. `GET /api/status` should identify `xteink_x4_pro` and
-CrossPoint `1.6.5`. Do not assume an IP, hostname, SSID, computer or account.
+CrossPoint `1.6.5` on the Pro; on the Classic, confirm the x4c board and
+CrossPoint `2.0.0`. Do not assume an IP, hostname, SSID, computer or account.
 
 CrossPoint's APIs for this version are:
 
@@ -74,7 +80,8 @@ Do not claim the panel variant or physical behavior from compilation alone.
 
 ## Verification
 
-Run `esp32/tools/pocket/build.sh` and the focused tests described in
+Run the build helper for the board you touched (`esp32/tools/pocket/build.sh`
+and/or `build-classic.sh`) and the focused tests described in
 [CONTRIBUTING.md](CONTRIBUTING.md). Changes to shared SDK protocol or display
 code also need relevant SDK host tests. `tools/check_public_tree.py` scans tracked
 files and Git history for credential and artifact hazards without printing

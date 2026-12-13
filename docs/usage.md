@@ -20,7 +20,9 @@ through the rows. Press **Power** to change the selected setting.
 | Back to Muse | Return to the companion screen |
 
 Brightness, warmth, refresh and orientation are saved in the separate
-`muse_pocket` settings area. Power wakes a sleeping reader. On the main screen,
+`muse_pocket` settings area. The X4 Classic has no frontlight, so its Settings
+menu omits the Brightness and Warmth rows, and `pocket.set_frontlight` saves
+values without driving any pins. Power wakes a sleeping reader. On the main screen,
 Power performs a clean refresh; holding it for 3 seconds sleeps the device.
 Left confirms pairing or retries setup. Double-tapping Left rescans Wi-Fi;
 holding it for 5 seconds resets Muse setup and forgets its Wi-Fi credentials.
@@ -83,6 +85,7 @@ must execute the display commands and decide when its activity has changed.
   probe or a busy timeout. Try the held-Right startup recovery path. Do not
   blindly flash a different model's pin map or partition table.
 
-For a bug report, include the X4 Pro panel variant if known, source version, what
+For a bug report, include your reader model (X4 Pro or X4 Classic) and panel
+variant if known, source version, what
 you pressed and a photo of the screen. Review logs before sharing. Never attach
 a private `.bin`, SDK token, device token, Wi-Fi password or generated `sdkconfig`.

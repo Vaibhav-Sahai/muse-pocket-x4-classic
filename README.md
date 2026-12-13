@@ -2,9 +2,10 @@
 
 ![Muse Pocket displaying a Muse character and status, handheld and attached to an orange iPhone](docs/images/muse-pocket-hero.jpg)
 
-Turn an **Xteink X4 Pro** e-reader into a small e-paper companion for your Muse.
-It shows your Muse's character, name and short status updates, with settings for
-brightness, warmth, refresh speed, orientation and sleep.
+Turn an **Xteink X4 Pro** or **Xteink X4 Classic** e-reader into a small
+e-paper companion for your Muse. It shows your Muse's character, name and
+short status updates, with settings for refresh speed, orientation and sleep
+(plus brightness and warmth on the X4 Pro, which has a frontlight).
 
 This is a community project built on the
 [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk).
@@ -12,8 +13,11 @@ It is not an official Xteink or Meta product.
 
 ## What you need
 
-- An **Xteink X4 Pro**. The ordinary X4 and X3 use different hardware.
-- **CrossPoint 1.6.5 for X4 Pro** already installed on the reader.
+- An **Xteink X4 Pro** or **Xteink X4 Classic** (the X4 V2). The ordinary X4
+  and X3 use different hardware.
+- CrossPoint already installed on the reader: **1.6.5 for X4 Pro**, or
+  **2.0.0 x4c for X4 Classic**. Muse Pocket's recovery check pins the exact
+  official image for your board, so the version matters.
 - A microSD card and a Wi-Fi network, or a way to copy files onto the card.
 - The Muse app, Developer mode enabled, and your own
   [Muse SDK token](https://gadgets.muse.ai/settings/sdk-tokens).
@@ -21,7 +25,14 @@ It is not an official Xteink or Meta product.
 
 The installation uses CrossPoint's SD firmware updater, so it does not need the
 reader's magnetic USB adapter. Get CrossPoint through its
-[official installer](https://crosspointreader.com); select the **X4 Pro** build.
+[official installer](https://crosspointreader.com); select the build for your
+reader (**X4 Pro** or **X4 Classic / x4c**).
+
+The Classic has no frontlight and no touch layer, so its build drops the
+Brightness and Warmth settings rows and is driven entirely by the side and
+power buttons. Everything else — pairing, character, caption, recovery — works
+the same on both readers. Build the image for your board; never install the
+other board's image.
 
 ## Start here
 
@@ -74,9 +85,13 @@ To return to the e-reader, select **Return to CrossPoint** and hold Power for
 ## Current support
 
 The X4 Pro port has been used on a physical SSD1677 reader with successful Muse
-pairing, character/status display and settings. The generic public build is
-compiled and tested separately. UC8179 and UC8279 panel drivers are included and
-probed, but those variants have not been physically verified by this project.
+pairing, character/status display and settings. The X4 Classic port has been
+installed on a physical Classic through CrossPoint 2.0.0 x4c's SD updater and
+verified end to end: boot, BLE pairing in the Muse app, character image and
+status caption display, and a correct battery percentage. The panel variant of
+that test unit is not known. The generic public builds are compiled and tested
+separately. UC8179 and UC8279 panel drivers are included and probed on both
+boards, but those variants have not been physically verified by this project.
 
 Text currently uses an ASCII font: accented characters and emoji appear as `?`.
 Images are black and white with dithering. Sleep preserves the screen but stops

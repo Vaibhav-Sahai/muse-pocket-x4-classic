@@ -1,17 +1,19 @@
 ---
 name: muse-pocket
-description: Build, maintain or troubleshoot Muse Pocket companion firmware on an Xteink X4 Pro, including private token packaging, paired character/status commands and CrossPoint SD updates.
+description: Build, maintain or troubleshoot Muse Pocket companion firmware on an Xteink X4 Pro or X4 Classic, including private token packaging, paired character/status commands and CrossPoint SD updates.
 ---
 
 # Muse Pocket
 
-Use this skill in a Muse Pocket checkout. It is for the **X4 Pro**, not the X4,
-X3 or a generic ESP32 board. Read the repository's root `AGENTS.md` first.
+Use this skill in a Muse Pocket checkout. It is for the **X4 Pro** and **X4 Classic**,
+not the ordinary X4, X3 or a generic ESP32 board. Read the repository's root `AGENTS.md` first.
 
 ## Build or change the firmware
 
 Read `docs/build.md` for toolchain and packaging steps, and `CONTRIBUTING.md` for
-verification. Use ESP-IDF **6.0.1** and `esp32/tools/pocket/build.sh`; the default
+verification. Use ESP-IDF **6.0.1** and the build helper for the reader in hand
+(`esp32/tools/pocket/build.sh` for X4 Pro, `build-classic.sh` for X4 Classic);
+the default
 SDK build targets a different chip. Run the focused Pocket tests, relevant SDK
 host tests when shared code changes, and the public-tree check before publishing.
 Preserve upstream license headers and the recovery digest check.
@@ -32,7 +34,9 @@ existing file instead of overwriting it. Upload success is not flash success.
 
 Use CrossPoint's **SD Card Firmware Update** into the inactive slot. Never run
 `idf.py flash` or write a bootloader, partition table, merged image or eFuses on
-this reader. Keep the pinned CrossPoint 1.6.5 X4 Pro image in the other slot.
+this reader. Keep the pinned CrossPoint image for the board in the other slot
+(1.6.5 X4 Pro, or 2.0.0 x4c on the Classic), and never install the other
+board's image.
 Firmware update selection and pairing confirmation require physical button taps;
 request those when remote access cannot perform them.
 

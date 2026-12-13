@@ -1,15 +1,16 @@
 # Contributing
 
-Keep changes focused on the X4 Pro companion. Describe what the user should see,
-why it changed and what you actually verified. Ask about an uncertain hardware
-variant before changing its pins or recovery layout.
+Keep changes focused on the X4 Pro and X4 Classic companion. Describe what the
+user should see, why it changed and what you actually verified. Ask about an
+uncertain hardware variant before changing its pins or recovery layout.
 
 ## Local checks
 
 With ESP-IDF 6.0.1 activated:
 
 ```sh
-esp32/tools/pocket/build.sh
+esp32/tools/pocket/build.sh          # X4 Pro
+esp32/tools/pocket/build-classic.sh  # X4 Classic
 python3 -m unittest discover -s esp32/tools/pocket -p 'test_*.py' -v
 python3 tools/check_public_tree.py
 git diff --check
@@ -28,8 +29,8 @@ cd esp32
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The Pocket CI workflow builds the X4 Pro and runs the focused and SDK host tests
-without an SDK token. Do not put user credentials into CI or upload packaged private firmware
+The Pocket CI workflow builds the X4 Pro and X4 Classic and runs the focused and
+SDK host tests without an SDK token. Do not put user credentials into CI or upload packaged private firmware
 as an Actions artifact. Changes that need hardware should say which panel was
 tested and whether the evidence is a log, a photo or a user's confirmation.
 
