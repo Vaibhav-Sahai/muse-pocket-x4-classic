@@ -24,14 +24,43 @@ Brightness, warmth, refresh and orientation are saved in the separate
 menu omits the Brightness and Warmth rows, and `pocket.set_frontlight` saves
 values without driving any pins.
 
-On the X4 Classic every button is mapped. In Settings, Side Right and Bottom
-Right select the next row, Bottom Left selects the previous row, Confirm and
-Power change the selected setting, and Back exits to the main screen. On the
-main screen, Bottom Left/Right step the caption refresh cadence slower/faster
-(2–30 seconds, shown briefly on screen), Confirm does a clean refresh, and
-Back opens Settings on the Return to CrossPoint row — hold Back for
-3 seconds to return directly, subject to the same verified-recovery check.
-Side Left keeps its pairing/setup role on both readers.
+On the X4 Classic, **Confirm opens a mini-app launcher** — the Classic is
+button-only, so functionality lives in small apps instead of touch targets.
+Bottom Left/Right (or Side Right) move through the Apps menu, Confirm or
+Power opens the highlighted app, Back exits. The app registry
+(`esp32/main/pocket_apps.h`) is a plain list, so future mini-apps slot in
+with one entry plus a launch case.
+
+| Mini-app | What it does |
+| --- | --- |
+| Status | Sends your Muse a chat request; it replies by pushing its current activity as the caption |
+| Quotes | Shows a cute/ironic reading quote from a built-in list (local, offline, no repeats back-to-back) |
+| Weather | Asks your Muse to push the current weather + forecast as the caption (Celsius) |
+| Brief | Asks your Muse to push a short brief (calendar highlights, urgent items, one suggestion) |
+| History | Cycles back through the last 5 captions Muse sent |
+| Pomodoro | 25/5 focus timer; minute-resolution e-ink updates, runs in the background, toasts on completion |
+| Info | Battery %, connection state, Muse name, caption freshness, recovery state |
+| Settings | The existing settings menu (refresh cadence lives here now) |
+
+Quotes also has a **dedicated button**: Bottom Right on the main screen
+shows a quote immediately, no launcher needed — it's the most-pressed
+delight button, so it earns the easiest reach. Bottom Left on the main
+screen cycles past captions. Confirm held for 3 seconds on the main
+screen asks Muse for status *and* a character redraw. Power tap does a
+clean refresh plus an info toast (battery, connection, caption age).
+
+In Settings, Side Right and Bottom Right select the next row, Bottom
+Left selects the previous row, Confirm and Power change the selected
+setting, and Back exits. In Pomodoro, Confirm starts/pauses/advances,
+Bottom Right cycles the focus length while ready (5–60 min), Bottom Left
+resets, Back returns to Apps (the timer keeps running). Back on the main
+screen opens Settings on the Return to CrossPoint row — hold Back for
+3 seconds to return directly, subject to the same verified-recovery
+check. Side Left keeps its pairing/setup role on both readers.
+
+Status/Weather/Brief requests are rate-limited (one per 15 seconds) and
+sent over the same `/chat/stream` path as the setup request; if the
+reader is not connected, the screen says so instead of queueing.
 
 Power wakes a sleeping reader. On the main screen,
 Power performs a clean refresh; holding it for 3 seconds sleeps the device.

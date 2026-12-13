@@ -78,18 +78,22 @@ request to send a character and status to the display.
 | Right | Open settings | Select the next row |
 | Power | Clean refresh; hold 3 seconds to sleep | Change the selected setting |
 
-The X4 Classic has seven buttons and no touch, so its bottom cluster is mapped
-too — every physical button does something:
+The X4 Classic has seven buttons and no touch, so it gets a **mini-app
+launcher**: Confirm opens an Apps menu (Status, Quotes, Weather, Brief,
+History, Pomodoro, Info, Settings), and every physical button does
+something. Status/Weather/Brief ask your Muse over chat to push a fresh
+caption; Quotes is a dedicated Bottom Right press on the main screen
+(local, offline, no menu needed); Pomodoro is a 25/5 focus timer.
 
-| Classic button | Main screen | Settings |
+| Classic button | Main screen | Apps / Settings |
 | --- | --- | --- |
 | Side Left | Confirm pairing; retry setup | SDK setup control |
-| Side Right | Open settings | Select the next row |
-| Power | Clean refresh; hold 3 seconds to sleep | Change the selected setting |
-| Bottom Left | Slower caption refresh (up to 30s) | Select the previous row |
-| Bottom Right | Faster caption refresh (down to 2s) | Select the next row |
-| Confirm | Clean refresh | Change the selected setting |
-| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return | Exit to the main screen |
+| Side Right | Open settings | Select the next row/app |
+| Power | Clean refresh + info toast; hold 3 seconds to sleep | Launch app / change setting |
+| Bottom Left | Cycle past captions | Previous app/row; Pomodoro reset |
+| Bottom Right | **Quote** (dedicated, instant) | Next app/row; Pomodoro length |
+| Confirm | Open Apps; hold 3 seconds for status + character | Open app / change setting |
+| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return | Exit to main/apps |
 
 Holding Back to return uses the same verified-recovery check as the settings
 row; if CrossPoint is not verified, the reader stays in Muse Pocket and says
