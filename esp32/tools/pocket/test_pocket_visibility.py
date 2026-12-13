@@ -1,0 +1,124 @@
+"""Host tests for the X4 Classic mini-app pure logic headers.
+
+Compiles a small C harness against the header-only logic (quote rotation,
+caption history, app navigation, pomodoro state machine) and runs it.
+"""
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+MAIN = Path(__file__).resolve().parents[2] / "main"
+
+HARNESS = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "pocket_quotes.h"
+#include "pocket_caption_history.h"
+#include "pocket_apps.h"
+#include "pocket_pomodoro.h"
+
+int main(void) {
+    // Quotes: count, ASCII, caption fit, no immediate repeats.
+    assert(pocket_quote_count >= 30);
+    for (size_t i = 0; i < pocket_quote_count; i++) {
+        const char *q = pocket_quotes[i];
+        assert(strlen(q) > 0 && strlen(q) <= 140);
+        for (const char *c = q; *c; c++) assert(*c >= 32 && *c <= 126);
+    }
+    int current = -1;
+    for (uint32_t r = 0; r < 5000; r++) {
+        int next = pocket_quote_next(current, r * 2654435761u);
+        assert(next >= 0 && next < (int)pocket_quote_count);
+        assert(next != current);
+        current = next;
+    }
+
+    // Caption history: push, dedupe, ring wrap, age lookup.
+    pocket_caption_history_t h;
+    pocket_caption_history_init(&h);
+    assert(pocket_caption_history_get(&h, 0) == NULL);
+    pocket_caption_history_push(&h, "one");
+    pocket_caption_history_push(&h, "one"); // duplicate ignored
+    pocket_caption_history_push(&h, "two");
+    assert(h.count == 2);
+    assert(strcmp(pocket_caption_history_get(&h, 0), "two") == 0);
+    assert(strcmp(pocket_caption_history_get(&h, 1), "one") == 0);
+    assert(pocket_caption_history_get(&h, 2) == NULL);
+    char buf[16];
+    for (int i = 3; i <= 8; i++) {
+        snprintf(buf, sizeof(buf), "cap%d", i);
+        pocket_caption_history_push(&h, buf);
+    }
+    assert(h.count == POCKET_CAPTION_HISTORY_SIZE);
+    assert(strcmp(pocket_caption_history_get(&h, 0), "cap8") == 0);
+    assert(strcmp(pocket_caption_history_get(&h, 4), "cap4") == 0);
+
+    // App navigation wraps both ways.
+    assert(pocket_app_count == 8);
+    assert(pocket_app_nav(0, -1) == (int)pocket_app_count - 1);
+    assert(pocket_app_nav((int)pocket_app_count - 1, +1) == 0);
+    assert(pocket_app_nav(3, +1) == 4);
+    assert(pocket_app_nav(3, -1) == 2);
+
+    // Pomodoro: adjust, start, pause/resume, complete, break, reset.
+    pocket_pomodoro_t p;
+    pocket_pomodoro_init(&p);
+    assert(p.phase == POCKET_POMO_IDLE && p.focus_minutes == 25);
+    pocket_pomodoro_adjust(&p);
+    assert(p.focus_minutes == 30);
+    pocket_pomodoro_reset(&p);
+    assert(p.focus_minutes == 30); // reset keeps the chosen length
+    for (int i = 0; i < 20; i++) pocket_pomodoro_adjust(&p);
+    assert(p.focus_minutes >= 5 && p.focus_minutes <= 60);
+    pocket_pomodoro_init(&p);
+    pocket_pomodoro_confirm(&p, 0); // start focus at t=0
+    assert(p.phase == POCKET_POMO_FOCUS);
+    assert(pocket_pomodoro_display_minutes(&p, 0) == 25);
+    assert(pocket_pomodoro_display_minutes(&p, 61000) == 24);
+    assert(pocket_pomodoro_tick(&p, 60000) == 0);
+    pocket_pomodoro_confirm(&p, 60000); // pause with 24m left
+    assert(p.phase == POCKET_POMO_PAUSED);
+    assert(pocket_pomodoro_tick(&p, 99999999) == 0); // paused never completes
+    pocket_pomodoro_confirm(&p, 100000); // resume
+    assert(p.phase == POCKET_POMO_FOCUS);
+    int64_t end = 100000 + 24 * 60000;
+    assert(pocket_pomodoro_tick(&p, end - 1) == 0);
+    assert(pocket_pomodoro_tick(&p, end) == 1); // completes exactly once
+    assert(p.phase == POCKET_POMO_DONE);
+    assert(pocket_pomodoro_tick(&p, end + 1000) == 0);
+    pocket_pomodoro_confirm(&p, end); // start break
+    assert(p.phase == POCKET_POMO_BREAK);
+    assert(pocket_pomodoro_display_minutes(&p, end) == 5);
+    assert(pocket_pomodoro_tick(&p, end + 5 * 60000) == 1);
+    pocket_pomodoro_confirm(&p, end + 5 * 60000); // back to idle
+    assert(p.phase == POCKET_POMO_IDLE);
+    pocket_pomodoro_confirm(&p, 0);
+    pocket_pomodoro_reset(&p);
+    assert(p.phase == POCKET_POMO_IDLE);
+
+    printf("all pocket visibility logic tests passed\n");
+    return 0;
+}
+"""
+
+
+class PocketVisibilityLogicTest(unittest.TestCase):
+    def test_pure_logic_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "harness.c"
+            exe = Path(tmp) / "harness"
+            src.write_text(HARNESS)
+            subprocess.run(
+                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                 f"-I{MAIN}", str(src), "-o", str(exe)],
+                check=True, capture_output=True, text=True,
+            )
+            result = subprocess.run(
+                [str(exe)], check=True, capture_output=True, text=True)
+            self.assertIn("passed", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

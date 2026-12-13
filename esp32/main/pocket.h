@@ -14,6 +14,11 @@ void pocket_image_abort(void);
 bool pocket_image_complete(void);
 void pocket_set_status(const char* text);
 void pocket_set_frontlight(int brightness, int warmth);
+// Ask the paired Muse (over /chat/stream, like the setup request) to push
+// a caption. kind: 1 = current activity, 2 = activity + character redraw,
+// 3 = weather, 4 = morning brief. Returns 0 when queued, 1 when not
+// connected, 2 when a request is already pending or was sent too recently.
+int pocket_request_caption(int kind);
 const char* pocket_sdk_token(void);
 #ifdef __cplusplus
 }

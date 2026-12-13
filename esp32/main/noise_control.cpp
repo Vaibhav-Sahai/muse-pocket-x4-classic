@@ -68,6 +68,11 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 #define POCKET_INTRO_STREAM_ID 4
 // Once per boot/paired Muse; reconnects retain the display and do not post again.
 static char s_pocket_intro_vm[128] = {};
+// User-pressed status button (X4 Classic Confirm): queued by the UI task,
+// sent by the session loop on its own stream so it never races the intro.
+#define POCKET_STATUS_STREAM_ID 5
+static std::atomic<int> s_pocket_status_pending{0}; // 0 none, 1 caption, 2 caption+character
+static std::atomic<int64_t> s_pocket_status_last_us{0};
 #endif
 // Without include_markdown the identity reply is ~3 KB of JSON, mostly avatar
 // asset paths. Held only until it is parsed.
@@ -1183,18 +1188,13 @@ static void identity_on_frame(identity_fetch &f, const DecodedServiceFrame &fram
 
 #if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
 // Match the SDK's Linux send_chat protocol over this already paired session.
-static bool pocket_intro_request(esp_tls_t* tls, ClientSession& session,
-                                 uint8_t* svc, uint8_t* env, uint8_t* ws) {
+static bool pocket_chat_request(esp_tls_t* tls, ClientSession& session,
+                                uint8_t* svc, uint8_t* env, uint8_t* ws,
+                                int64_t stream_id, const char* message) {
     cJSON* root=cJSON_CreateObject();
     if(!root)return true;
     cJSON_AddStringToObject(root,"device_id",s_node_id);
-    cJSON_AddStringToObject(root,"message",
-        "Initialize Muse Pocket as my companion display. Send your own "
-        "character image using display.draw_url, as a baseline JPEG in the 480x480 "
-        "character canvas. Keep the character visible and set the caption with "
-        "pocket.set_status to your current activity. Use short plain ASCII text. "
-        "Keep the caption current on meaningful activity changes. If already set "
-        "up, refresh the character and current status. Tell me if a command fails.");
+    cJSON_AddStringToObject(root,"message",message);
     char* json=cJSON_PrintUnformatted(root);cJSON_Delete(root);
     if(!json)return true;
     uint8_t uuid[16];esp_fill_random(uuid,sizeof(uuid));
@@ -1211,17 +1211,41 @@ static bool pocket_intro_request(esp_tls_t* tls, ClientSession& session,
     req.path=StringView("/chat/stream");req.headers=Span<const HeaderView>(headers,3);
     req.end_body=false;
     auto opened=session.StartOutboundApplicationRequest(ServiceType::Daemon,
-        POCKET_INTRO_STREAM_ID,req,ByteSpan(svc,OUT_SVC_SCRATCH),ByteSpan(env,OUT_ENV_SCRATCH));
+        stream_id,req,ByteSpan(svc,OUT_SVC_SCRATCH),ByteSpan(env,OUT_ENV_SCRATCH));
     bool ok=opened.ok()&&flush_outbound(tls,session,ws);
     if(ok) {
         BodyChunkView body;body.data=ConstByteSpan(reinterpret_cast<uint8_t*>(json),strlen(json));
         body.end_body=true;
-        auto sent=session.StartOutboundBodyChunk(ServiceType::Daemon,POCKET_INTRO_STREAM_ID,
+        auto sent=session.StartOutboundBodyChunk(ServiceType::Daemon,stream_id,
             body,ByteSpan(svc,OUT_SVC_SCRATCH),ByteSpan(env,OUT_ENV_SCRATCH));
         ok=sent.ok()&&flush_outbound(tls,session,ws);
     }
     free(json);return ok;
 }
+static bool pocket_intro_request(esp_tls_t* tls, ClientSession& session,
+                                 uint8_t* svc, uint8_t* env, uint8_t* ws) {
+    return pocket_chat_request(tls,session,svc,env,ws,POCKET_INTRO_STREAM_ID,
+        "Initialize Muse Pocket as my companion display. Send your own "
+        "character image using display.draw_url, as a baseline JPEG in the 480x480 "
+        "character canvas. Keep the character visible and set the caption with "
+        "pocket.set_status to your current activity. Use short plain ASCII text. "
+        "Keep the caption current on meaningful activity changes. If already set "
+        "up, refresh the character and current status. Tell me if a command fails.");
+}
+// Queue a user-pressed caption request; the session loop sends it. Rate
+// limited so button mashing cannot spam the Muse's chat.
+extern "C" int pocket_request_caption(int kind) {
+    if(kind<1||kind>4) return 2;
+    if(!s_connected) return 1;
+    int64_t now=esp_timer_get_time();
+    if(s_pocket_status_pending.load()!=0 ||
+       now-s_pocket_status_last_us.load()<15000000) return 2;
+    s_pocket_status_last_us.store(now);
+    s_pocket_status_pending.store(kind);
+    return 0;
+}
+#else
+extern "C" int pocket_request_caption(int) { return 1; }
 #endif
 
 // ---- JSON message builders -------------------------------------------------
@@ -2043,6 +2067,37 @@ static session_result_t run_session(stack_monitor_t *stack) {
                 error=true;break;
             }
         }
+        // User-pressed status button: ask Muse what it is working on.
+        // Non-fatal on failure; the caption simply stays as it was.
+        if(s_register_acked&&s_pocket_status_pending.load()!=0) {
+            int kind=s_pocket_status_pending.exchange(0);
+            const char* message=
+                kind==2 ? "Muse Pocket status check: I pressed the status button on "
+                  "the reader. Refresh your character image with "
+                  "display.draw_url (baseline JPEG, 480x480 canvas), then "
+                  "call pocket.set_status with what you are currently "
+                  "working on, or your latest activity if idle. Short plain "
+                  "ASCII, up to 4 lines. Tell me in chat if a command fails."
+                : kind==3 ? "Muse Pocket weather request: I opened the Weather "
+                  "app on the reader. Call pocket.set_status with the current "
+                  "weather and today's forecast for my location, in Celsius, "
+                  "short plain ASCII, up to 4 lines. Keep the character "
+                  "visible. Tell me in chat if the command fails."
+                : kind==4 ? "Muse Pocket brief request: I opened the Brief "
+                  "app on the reader. Call pocket.set_status with a short "
+                  "brief for me: today's calendar highlights, anything "
+                  "urgent, and one useful suggestion. Short plain ASCII, "
+                  "up to 4 lines. Keep the character visible. Tell me in "
+                  "chat if the command fails."
+                : "Muse Pocket status check: I pressed the status button on "
+                  "the reader. Call pocket.set_status with what you are "
+                  "currently working on, or your latest activity if idle. "
+                  "Short plain ASCII, up to 4 lines. Keep the character "
+                  "visible. Tell me in chat if the command fails.";
+            if(!pocket_chat_request(tls,session,svc_scratch,env_scratch,ws_buf,
+                                    POCKET_STATUS_STREAM_ID,message))
+                ESP_LOGW(TAG,"Muse Pocket status request failed to send");
+        }
 #endif
 
         // Once registration is acked, bring up the tunnel stream (once).
@@ -2089,6 +2144,11 @@ static session_result_t run_session(stack_monitor_t *stack) {
                             snprintf(s_pocket_intro_vm,sizeof(s_pocket_intro_vm),"%s",s_vm_id);
                         else ESP_LOGW(TAG,"Muse Pocket setup request refused: %d",status);
                     }
+                } else if(frame.stream_id==POCKET_STATUS_STREAM_ID) {
+                    if(frame.kind==ServiceFrameKind::Response &&
+                       (frame.response.status<200||frame.response.status>=300))
+                        ESP_LOGW(TAG,"Muse Pocket status request refused: %d",
+                                 frame.response.status);
 #endif
                 } else if (frame.kind == ServiceFrameKind::BodyChunk) {
                     if (is_tunnel) {
