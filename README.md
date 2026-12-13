@@ -78,6 +78,23 @@ request to send a character and status to the display.
 | Right | Open settings | Select the next row |
 | Power | Clean refresh; hold 3 seconds to sleep | Change the selected setting |
 
+The X4 Classic has seven buttons and no touch, so its bottom cluster is mapped
+too — every physical button does something:
+
+| Classic button | Main screen | Settings |
+| --- | --- | --- |
+| Side Left | Confirm pairing; retry setup | SDK setup control |
+| Side Right | Open settings | Select the next row |
+| Power | Clean refresh; hold 3 seconds to sleep | Change the selected setting |
+| Bottom Left | Slower caption refresh (up to 30s) | Select the previous row |
+| Bottom Right | Faster caption refresh (down to 2s) | Select the next row |
+| Confirm | Clean refresh | Change the selected setting |
+| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return | Exit to the main screen |
+
+Holding Back to return uses the same verified-recovery check as the settings
+row; if CrossPoint is not verified, the reader stays in Muse Pocket and says
+so.
+
 To return to the e-reader, select **Return to CrossPoint** and hold Power for
 3 seconds. You can also hold **Right during startup**. See the
 [recovery guide](docs/install.md#return-to-crosspoint) before updating.

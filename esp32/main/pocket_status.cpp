@@ -1,6 +1,7 @@
 // Muse Pocket: portrait e-paper UI and physical controls for the X4 Pro,
 // and the X4 Classic (CONFIG_POCKET_BOARD_X4_CLASSIC: no touch, no
-// frontlight; GPIO8/GPIO9 are Confirm/Back buttons, GPIO2 is bottom Right,
+// frontlight; seven buttons — side Left GPIO0, side Right GPIO7, Power
+// GPIO3, bottom Left GPIO5, bottom Right GPIO2, Confirm GPIO8, Back GPIO9;
 // GPIO6 is the SD power enable, EPD DC/RST/BUSY are 14/10/18).
 #include "sdkconfig.h"
 #include "pocket.h"
@@ -42,6 +43,9 @@ int64_t last_status_us=0, last_draw_us=0;
 uint32_t requested_frame=0, finished_frame=0;
 led_state_t state=LED_STATE_BOOT;
 char title[64]="Muse Pocket", status[241]="Pair with Muse to get started";
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+char toast[48]=""; int64_t toast_until_us=0; // transient button feedback line
+#endif
 i2c_master_bus_handle_t i2c_bus;
 #if !CONFIG_POCKET_BOARD_X4_CLASSIC
 i2c_master_dev_handle_t touch;
@@ -222,8 +226,13 @@ void compose() {
             if(i==selected) {rect(14,156+i*72,W-28,3,0);rect(14,210+i*72,W-28,3,0);text(">",22,172+i*72,3);}
             text(rows[i],48,174+i*72,2);
         }
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+        text("RIGHT/BOTTOM: move  CONFIRM: change",30,720,2);
+        text("BACK: exit  Hold POWER on Return",24,753,2);
+#else
         text("RIGHT: next  POWER: change",30,720,2);
         text("Hold POWER on Return to restore",24,753,2);
+#endif
         return;
     }
     centred(title,60,4);
@@ -231,8 +240,14 @@ void compose() {
     else default_character();
     rect(24,603,W-48,2,0);
     wrapped(status,625);
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+    if(toast[0]&&esp_timer_get_time()<toast_until_us) centred(toast,755,2);
+    else centred(connection(state),755,2);
+    text("RIGHT: settings  CONFIRM: refresh",90,782,1);
+#else
     centred(connection(state),755,2);
     text("RIGHT: settings",140,782,1);
+#endif
 }
 void encode() {
     memset(frame,255,FRAME);
@@ -319,6 +334,41 @@ void activate() {
     }
     xSemaphoreGive(lock_);notify();
 }
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+// Classic bottom cluster: Left GPIO5, Right GPIO2, Confirm GPIO8, Back GPIO9
+// (active-low; FreeInk XTEINK_X4_CLASSIC and PapyriX kX4ClassicProfile agree).
+// Side Left GPIO0 stays with the SDK setup button; side Right/Power above.
+void classic_toast(const char* msg) {
+    xSemaphoreTake(lock_,portMAX_DELAY);
+    snprintf(toast,sizeof(toast),"%s",msg);
+    toast_until_us=esp_timer_get_time()+4000000;
+    xSemaphoreGive(lock_);notify();
+}
+void classic_cadence(int step) { // step +1 = faster refresh, -1 = slower
+    xSemaphoreTake(lock_,portMAX_DELAY);
+    int i=0; for(int k=0;k<4;++k) if(cadence==cadences[k]) i=k;
+    i=std::clamp(i-step,0,3); cadence=cadences[i]; save_settings();
+    xSemaphoreGive(lock_);
+    char msg[48]; snprintf(msg,sizeof(msg),"Refresh: every %ds",cadence);
+    classic_toast(msg);
+}
+void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (Back hold handled by caller)
+    if(in_menu) {
+        if(key==2) {xSemaphoreTake(lock_,portMAX_DELAY);selected=(selected+1)%MENU_ROWS;xSemaphoreGive(lock_);notify();}
+        else if(key==5) {xSemaphoreTake(lock_,portMAX_DELAY);selected=(selected+MENU_ROWS-1)%MENU_ROWS;xSemaphoreGive(lock_);notify();}
+        else if(key==8) activate();
+        else if(key==9) {xSemaphoreTake(lock_,portMAX_DELAY);menu=false;force_full=true;xSemaphoreGive(lock_);notify();}
+    } else {
+        if(key==2) classic_cadence(+1);
+        else if(key==5) classic_cadence(-1);
+        else if(key==8) { // clean refresh, same as Power tap
+            xSemaphoreTake(lock_,portMAX_DELAY);force_full=true;xSemaphoreGive(lock_);notify();
+        } else if(key==9) { // open Settings on the recovery row; hold to actually return
+            xSemaphoreTake(lock_,portMAX_DELAY);menu=true;selected=ROW_RECOVERY;xSemaphoreGive(lock_);notify();
+        }
+    }
+}
+#endif
 void input_task(void*) {
     bool was_right=false,was_power=false,fired=false,touched=false; (void)touched;
     int64_t right_down=0,power_down=0,last_battery=0;
@@ -342,6 +392,33 @@ void input_task(void*) {
             if(in_menu) activate();
             else {xSemaphoreTake(lock_,portMAX_DELAY);force_full=true;xSemaphoreGive(lock_);notify();}
         }
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+        {
+            static const int keys[4]={5,2,8,9};
+            static bool was_key[4]={}; static int64_t key_down[4]={}; static bool back_fired=false;
+            for(int k=0;k<4;++k) {
+                bool down=digitalRead(keys[k])==LOW;
+                if(down&&!was_key[k]) {key_down[k]=now; if(keys[k]==9) back_fired=false;}
+                // Hold Back 3s on the main screen: return to CrossPoint, with
+                // the same verified-recovery requirement as the settings row.
+                if(keys[k]==9&&down&&!back_fired&&now-key_down[k]>=3000000) {
+                    back_fired=true;
+                    xSemaphoreTake(lock_,portMAX_DELAY);
+                    bool restore=!menu&&recovery; xSemaphoreGive(lock_);
+                    if(restore) pocket_return_to_crosspoint();
+                    else classic_toast("CrossPoint not verified");
+                }
+                if(!down&&was_key[k]&&now-key_down[k]>=50000&&!(keys[k]==9&&back_fired)) {
+                    xSemaphoreTake(lock_,portMAX_DELAY);bool in_menu=menu;xSemaphoreGive(lock_);
+                    classic_bottom(in_menu,keys[k]);
+                }
+                was_key[k]=down;
+            }
+            if(toast[0]&&now>=toast_until_us) {
+                xSemaphoreTake(lock_,portMAX_DELAY);toast[0]=0;xSemaphoreGive(lock_);notify();
+            }
+        }
+#endif
 #if !CONFIG_POCKET_BOARD_X4_CLASSIC
         uint8_t touch_status=0;
         if(i2c_read(touch,0x814e,&touch_status,1,true)&&(touch_status&0x80)) {
@@ -405,6 +482,10 @@ extern "C" bool led_status_init(void) {
     if(!bus.healthy()) return false;
     light_init();peripherals_init();recovery=pocket_recovery_available();
     pinMode(7,INPUT_PULLUP);pinMode(3,INPUT_PULLUP);
+#if CONFIG_POCKET_BOARD_X4_CLASSIC
+    pinMode(5,INPUT_PULLUP);pinMode(2,INPUT_PULLUP);
+    pinMode(8,INPUT_PULLUP);pinMode(9,INPUT_PULLUP);
+#endif
     if(xTaskCreate(render_task,"pocket_display",6144,nullptr,3,&renderer)!=pdPASS)return false;
     if(xTaskCreate(input_task,"pocket_input",6144,nullptr,2,nullptr)!=pdPASS)return false;
     xSemaphoreTake(lock_,portMAX_DELAY);initialized=true;xSemaphoreGive(lock_);

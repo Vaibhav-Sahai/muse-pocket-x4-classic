@@ -22,7 +22,18 @@ through the rows. Press **Power** to change the selected setting.
 Brightness, warmth, refresh and orientation are saved in the separate
 `muse_pocket` settings area. The X4 Classic has no frontlight, so its Settings
 menu omits the Brightness and Warmth rows, and `pocket.set_frontlight` saves
-values without driving any pins. Power wakes a sleeping reader. On the main screen,
+values without driving any pins.
+
+On the X4 Classic every button is mapped. In Settings, Side Right and Bottom
+Right select the next row, Bottom Left selects the previous row, Confirm and
+Power change the selected setting, and Back exits to the main screen. On the
+main screen, Bottom Left/Right step the caption refresh cadence slower/faster
+(2–30 seconds, shown briefly on screen), Confirm does a clean refresh, and
+Back opens Settings on the Return to CrossPoint row — hold Back for
+3 seconds to return directly, subject to the same verified-recovery check.
+Side Left keeps its pairing/setup role on both readers.
+
+Power wakes a sleeping reader. On the main screen,
 Power performs a clean refresh; holding it for 3 seconds sleeps the device.
 Left confirms pairing or retries setup. Double-tapping Left rescans Wi-Fi;
 holding it for 5 seconds resets Muse setup and forgets its Wi-Fi credentials.
