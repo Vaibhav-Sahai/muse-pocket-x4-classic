@@ -64,8 +64,42 @@ reader is not connected, the screen says so instead of queueing.
 
 Power wakes a sleeping reader. On the main screen,
 Power performs a clean refresh; holding it for 3 seconds sleeps the device.
-Left confirms pairing or retries setup. Double-tapping Left rescans Wi-Fi;
-holding it for 5 seconds resets Muse setup and forgets its Wi-Fi credentials.
+Side Left confirms pairing or retries setup; after setup it has no other
+job, and pressing it shows a toast saying so. Holding Side Left for
+5 seconds resets Muse setup and forgets its Wi-Fi credentials.
+
+## On-screen button guidance (X4 Classic)
+
+Every Classic screen carries a footer hint bar naming what to press,
+designed after Apple's Human Interface Guidelines, adapted to a
+button-only e-ink device:
+
+- **Clarity** — the primary action and its button are named in plain
+  verbs (`CONFIRM Apps`, `BACK Exit`), never cryptic abbreviations.
+  Buttons are always called by their physical names: SIDE L/R,
+  BOTTOM L/R, CONFIRM, BACK, POWER.
+- **Discoverability** — long-press actions are hinted where they exist
+  (`Hold BACK CrossPoint`) and are never the only path: the same result
+  is reachable by tapping through Settings or the Apps launcher.
+- **Consistency** — the same button means the same thing on every
+  screen: BACK always goes back or exits, CONFIRM always opens or
+  confirms, the bottom pair always moves previous/next in lists.
+- **Feedback** — every press produces a visible change or a toast in
+  the footer's primary slot; there are no silent or dead presses.
+- **Deference** — hints stay in the small footer, below the character
+  and caption, so content stays primary.
+
+| Screen | Footer primary | Footer secondary |
+| --- | --- | --- |
+| Main (connected) | `CONFIRM Apps   BOTTOM R Quote` | `BACK Settings - BOTTOM L History - Hold BACK CrossPoint` |
+| Main (setup/pairing) | Connection instruction, e.g. `Press SIDE L to confirm` | Same as above |
+| Apps launcher | `CONFIRM Open   BACK Exit` | `BOTTOM L/R Move - SIDE R Next - POWER Open` |
+| Info | `CONFIRM Ask Muse   BACK Apps` | `BOTTOM R Quote - BOTTOM L History - POWER Ask Muse` |
+| Pomodoro | `CONFIRM Start/Pause/Resume/Next   BACK Apps` | `BOTTOM R Focus length - BOTTOM L Reset - POWER Start` (ready) |
+| Settings | `CONFIRM Change   BACK Exit` (row-aware: Sleep / Back to Muse / `Hold POWER Return to CrossPoint`) | `BOTTOM L/R Move - SIDE R Next - POWER Change` |
+| Sleeping | `Press POWER to wake` | — |
+
+![X4 Classic button flow](images/x4-classic-button-flow.png)
 
 Captions are batched according to the refresh setting. Image changes use a full
 refresh; the display also performs a full refresh after ten incremental updates.
