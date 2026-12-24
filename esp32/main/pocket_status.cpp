@@ -28,7 +28,7 @@ int selected_row = 0, cadence = 5, battery = -1;
 int64_t last_status_us = 0, last_draw_us = 0;
 led_state_t state = LED_STATE_BOOT;
 char title[64] = "Muse Pocket", status[241] = "Pair with Muse to get started";
-char toast[48] = "";
+char toast[64] = "";
 int64_t toast_until_us = 0;                 // transient button feedback line
 pocket_caption_history_t caption_history{}; // recent Muse captions
 int history_age = 0;                        // 0 = newest caption shown; >0 = browsing older ones
