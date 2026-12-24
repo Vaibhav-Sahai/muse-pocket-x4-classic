@@ -1,0 +1,25 @@
+# Formatting for the Pocket's own files (esp32/main/pocket*, except the
+# generated pocket_app_art.h). The SDK files keep the formatting they came with.
+#
+#   clang-format -i esp32/main/pocket_status.cpp
+#
+# The idea: one statement per line, and every if/for/while body in braces.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+PointerAlignment: Right
+DerivePointerAlignment: false
+SortIncludes: Never
+ReflowComments: Never
+InsertBraces: true
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortLambdasOnASingleLine: None
+BinPackArguments: true
+BinPackParameters: BinPack
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1

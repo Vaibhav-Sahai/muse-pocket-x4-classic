@@ -1,0 +1,5 @@
+# Only the Pocket's own files are formatted. Everything else in this folder
+# is SDK code and keeps the formatting it came with.
+*
+!pocket*
+pocket_app_art.h
