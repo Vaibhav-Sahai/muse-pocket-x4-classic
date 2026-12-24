@@ -31,7 +31,7 @@ static inline void pocket_pomodoro_init(pocket_pomodoro_t *p) {
     p->remaining_ms = 25 * 60000;
 }
 
-// Confirm button: start / pause / resume / advance after DONE.
+// The main action: start / pause / resume / advance after DONE.
 static inline void pocket_pomodoro_confirm(pocket_pomodoro_t *p, int64_t now_ms) {
     switch (p->phase) {
     case POCKET_POMO_IDLE:
@@ -64,19 +64,24 @@ static inline void pocket_pomodoro_confirm(pocket_pomodoro_t *p, int64_t now_ms)
     }
 }
 
-// Bottom Left: reset to idle setup from anywhere.
+// Reset to idle setup from anywhere.
 static inline void pocket_pomodoro_reset(pocket_pomodoro_t *p) {
     p->phase = POCKET_POMO_IDLE;
     p->resume_phase = POCKET_POMO_FOCUS;
     p->remaining_ms = (int64_t)p->focus_minutes * 60000;
 }
 
-// Bottom Right in IDLE: cycle focus length 5..60 in 5-minute steps.
-static inline void pocket_pomodoro_adjust(pocket_pomodoro_t *p) {
+// In IDLE: focus length 5..60 in 5-minute steps, wrapping; step is +1 or -1.
+static inline void pocket_pomodoro_adjust(pocket_pomodoro_t *p, int step) {
     if (p->phase != POCKET_POMO_IDLE) {
         return;
     }
-    p->focus_minutes = p->focus_minutes >= 60 ? 5 : p->focus_minutes + 5;
+    p->focus_minutes += step * 5;
+    if (p->focus_minutes > 60) {
+        p->focus_minutes = 5;
+    } else if (p->focus_minutes < 5) {
+        p->focus_minutes = 60;
+    }
     p->remaining_ms = (int64_t)p->focus_minutes * 60000;
 }
 

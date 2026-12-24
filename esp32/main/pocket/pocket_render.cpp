@@ -41,7 +41,7 @@ void encode() {
     memset(frame, 255, FRAME);
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
-            int px = flipped ? H - 1 - y : y, py = flipped ? x : W - 1 - x;
+            int px = y, py = W - 1 - x;
             uint8_t g = canvas[y * W + x];
             if (g < int(bayer[y % 4][x % 4]) * 16 + 8) {
                 frame[py * 100 + px / 8] &= ~(0x80 >> (px % 8));
@@ -61,7 +61,8 @@ void render_task(void *) {
         bool immediate =
             settings_open || sleeping || force_full || requested_frame > finished_frame;
         immediate = immediate || current_view != VIEW_MAIN || active_app >= 0 ||
-                    now < wave_until_us; // wave frames bypass caption cadence
+                    now < wave_until_us || // wave frames bypass caption cadence
+                    toast[0];              // and so does the answer to a press
         if (!immediate && last_status_us > last_draw_us &&
             now - last_draw_us < cadence * SECOND_US) {
             wait = pdMS_TO_TICKS(

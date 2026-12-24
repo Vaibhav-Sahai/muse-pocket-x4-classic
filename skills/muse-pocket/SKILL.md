@@ -57,8 +57,8 @@ request those when remote access cannot perform them.
 
 Verify the recovery row, character, caption and settings on the device after an
 authorized update. Report what is compiled, transferred, physically observed or
-confirmed by the user. The held-Right startup return works before Muse setup but
-still requires the pinned recovery image.
+confirmed by the user. Holding Side Right during startup returns to
+CrossPoint before Muse setup, but still requires the pinned recovery image.
 
 ## Character or status problems
 

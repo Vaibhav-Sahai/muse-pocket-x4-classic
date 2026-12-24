@@ -67,11 +67,21 @@ int main(void) {
     pocket_pomodoro_t p;
     pocket_pomodoro_init(&p);
     assert(p.phase == POCKET_POMO_IDLE && p.focus_minutes == 25);
-    pocket_pomodoro_adjust(&p);
+    pocket_pomodoro_adjust(&p, 1);
+    assert(p.focus_minutes == 30);
+    pocket_pomodoro_adjust(&p, -1);
+    assert(p.focus_minutes == 25);
+    for (int i = 0; i < 4; i++) pocket_pomodoro_adjust(&p, -1);
+    assert(p.focus_minutes == 5);
+    pocket_pomodoro_adjust(&p, -1); // wraps both ways
+    assert(p.focus_minutes == 60);
+    pocket_pomodoro_adjust(&p, 1);
+    assert(p.focus_minutes == 5);
+    for (int i = 0; i < 5; i++) pocket_pomodoro_adjust(&p, 1);
     assert(p.focus_minutes == 30);
     pocket_pomodoro_reset(&p);
     assert(p.focus_minutes == 30); // reset keeps the chosen length
-    for (int i = 0; i < 20; i++) pocket_pomodoro_adjust(&p);
+    for (int i = 0; i < 20; i++) pocket_pomodoro_adjust(&p, 1);
     assert(p.focus_minutes >= 5 && p.focus_minutes <= 60);
     pocket_pomodoro_init(&p);
     pocket_pomodoro_confirm(&p, 0); // start focus at t=0

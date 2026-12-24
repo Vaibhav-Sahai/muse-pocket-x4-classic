@@ -91,30 +91,58 @@ void default_character() {
     }
 }
 
-// Consistent footer hint bar (Apple HIG, adapted to button-only e-ink):
-// Clarity — the primary action and its button are named in plain verbs;
-// Discoverability — long-press paths are hinted, never the only path;
-// Consistency — BACK always exits, CONFIRM always opens/confirms, the
-// bottom pair always moves previous/next in lists; Feedback — a toast
-// takes the primary slot so every press visibly answers; Deference —
-// hints stay in this small footer, below the character and caption.
-// Primary line is scale 2 (<=37 chars), secondary scale 1 (<=74 chars),
-// both inside the 480px width with margins.
-void draw_footer(const char *primary, const char *secondary) {
-    rect(24, 742, W - 48, 2, 0);
-    if (toast[0] && esp_timer_get_time() < toast_until_us) {
-        int len = strlen(toast);
-        if (len <= 37) {
-            centred(toast, 752, 2);
-        } else {
-            text(toast, (W - std::min(len, 74) * 6) / 2, 756, 1, 74);
-        }
-    } else {
-        centred(primary, 752, 2);
+void draw_icon(pocket_icon_t icon, int x, int y, int scale) {
+    if (icon == POCKET_ICON_NONE) {
+        return;
     }
-    if (secondary) {
-        int len = strlen(secondary);
-        text(secondary, (W - std::min(len, 74) * 6) / 2, 780, 1, 74);
+    for (int row = 0; row < POCKET_ICON_SIZE; ++row) {
+        for (int col = 0; col < POCKET_ICON_SIZE; ++col) {
+            if (pocket_icons[icon - 1][row][col] == '#') {
+                rect(x + col * scale, y + row * scale, scale, scale, 0);
+            }
+        }
+    }
+}
+
+// An icon beside each button, for what it does on this screen: the button bar for the bottom
+// ones, and the edges for the two on the sides. No icon, no action.
+void draw_controls(const controls_t &controls) {
+    constexpr int scale = 2, half = POCKET_ICON_SIZE * scale / 2, bar_y = 764;
+    rect(24, 756, W - 48, 1, 0);
+    draw_icon(controls.back.icon, BACK_X - half, bar_y, scale);
+    draw_icon(controls.confirm.icon, CONFIRM_X - half, bar_y, scale);
+    draw_icon(controls.left.icon, LEFT_X - half, bar_y, scale);
+    draw_icon(controls.right.icon, RIGHT_X - half, bar_y, scale);
+    const control_t &side_left = left_handed ? controls.down : controls.up;
+    const control_t &side_right = left_handed ? controls.up : controls.down;
+    draw_icon(side_left.icon, 4, SIDE_Y - half, scale);
+    draw_icon(side_right.icon, W - 4 - 2 * half, SIDE_Y - half, scale);
+}
+
+// One line below the content: a toast while there is one, otherwise `message` (may be null).
+void draw_notice(const char *message) {
+    if (toast[0] && esp_timer_get_time() < toast_until_us) {
+        message = toast;
+    }
+    if (!message) {
+        return;
+    }
+    int len = strlen(message);
+    if (len <= 37) {
+        centred(message, 731, 2);
+    } else {
+        text(message, (W - std::min(len, 74) * 6) / 2, 735, 1, 74);
+    }
+}
+
+// Points at a button on the side of the reader.
+void draw_edge_arrow(bool right_edge, int y) {
+    constexpr int length = 44, head = 18;
+    int tip = right_edge ? W - 6 : 5, inward = right_edge ? -1 : 1;
+    rect(right_edge ? W - length - 12 : 0, y - head - 6, length + 12, 2 * head + 12, 255);
+    for (int i = 0; i < length; ++i) {
+        int half = i < head ? i : 5;
+        rect(tip + inward * i, y - half, 1, 2 * half + 1, 0);
     }
 }
 

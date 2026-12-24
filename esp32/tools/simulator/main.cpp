@@ -99,7 +99,7 @@ Link link_state = ONLINE;
 bool phone_connected = false, confirm_wanted = false, session_up = false;
 bool auto_reply = false;
 std::string agent_name = "Muse";
-int last_ask = 0, asks = 0;
+int last_ask = 0, asks = 0, setups_opened = 0;
 TaskHandle_t reply_task;
 SemaphoreHandle_t sdk_wake;
 std::deque<std::function<void()>> sdk_work;
@@ -151,24 +151,25 @@ void set_link(Link link) {
 void on_button_short_press() {
     if (confirm_wanted) {
         if (!phone_connected) {
-            pocket_toast("SIDE L: no phone connected yet");
+            pocket_toast("No phone connected yet");
             return;
         }
         on_sdk_task([] { set_link(ONLINE); });
         return;
     }
-    if (link_state == UNPAIRED) {
+    if (link_state == UNPAIRED && !pocket_uses_side_left()) {
+        ++setups_opened;
         led_status_set_state(LED_STATE_BLE_ADVERTISING);
-        return;
     }
-    pocket_toast("SIDE L: pairing/setup only");
 }
 
 void on_button_double_press() {
-    pocket_toast("SIDE L: pairing/setup only");
 }
 
 void on_button_long_press() {
+    if (pocket_uses_side_left()) {
+        return;
+    }
     on_sdk_task([] { set_link(UNPAIRED); });
 }
 
@@ -232,12 +233,13 @@ std::string state_json() {
         << ", \"full_refreshes\": " << glass.cleared << ", \"fast_refreshes\": " << glass.changed
         << ", \"asleep\": " << flag(sim::asleep()) << ", \"screen\": " << quoted(screen_name())
         << ", \"row\": " << (settings_open ? selected_row : selected_app)
-        << ", \"title\": " << quoted(title) << ", \"status\": " << quoted(status)
+        << ", \"title\": " << quoted(title) << ", \"status\": " << quoted(app_text[0] ? app_text : status)
         << ", \"toast\": " << quoted(esp_timer_get_time() < toast_until_us ? toast : "")
         << ", \"connection\": " << quoted(connection(state))
         << ", \"link\": " << quoted(link_names[link_state]) << ", \"battery\": " << battery
         << ", \"crosspoint_ready\": " << flag(recovery) << ", \"cadence\": " << cadence
-        << ", \"flipped\": " << flag(flipped) << ", \"asks\": " << asks
+        << ", \"left_handed\": " << flag(left_handed) << ", \"asks\": " << asks
+        << ", \"setups_opened\": " << setups_opened
         << ", \"last_ask\": " << last_ask << ", \"boot_confirmed\": "
         << flag(pocket_local_boot_ready()) << ", \"warnings\": " << sim::warnings << "}";
     return out.str();

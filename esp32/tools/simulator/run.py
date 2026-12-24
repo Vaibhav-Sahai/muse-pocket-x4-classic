@@ -41,7 +41,7 @@ def save_screens(panel, folder, ghosting):
         def open_app(row):
             reader.press("confirm")
             while reader.state()["row"] != row: # Apps opens on the row it was left on
-                reader.press("bottom_right", wait=1)
+                reader.press("side_right", wait=1)
             until_redrawn(reader.press, "confirm", 0.15, 0)
 
         reader.run(6)
@@ -73,13 +73,24 @@ def save_screens(panel, folder, ghosting):
             if name == "pomodoro":
                 reader.press("confirm")
                 save("pomodoro-running")
+                reader.press("confirm")
+                save("pomodoro-paused")
             for _ in range(3): # back to the main screen, from wherever this app left us
                 if reader.state()["screen"] == "main":
                     break
                 reader.press("back")
             reader.run(20)
         reader.press("back")
+        while reader.state()["row"] != 3:
+            reader.press("side_right", wait=1)
         save("settings-crosspoint")
+        reader.press("back")
+        reader.press("bottom_left")
+        save("older-caption")
+        for button in ("back", "back", "side_right", "confirm"): # which hand
+            reader.press(button)
+        save("left-handed")
+        reader.press("confirm")
         reader.press("back")
         reader.set("link", "offline")
         reader.run(8)
