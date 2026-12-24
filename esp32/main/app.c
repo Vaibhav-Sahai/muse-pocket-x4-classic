@@ -1108,6 +1108,9 @@ static void on_provision(const char *ssid, const char *password,
 
     if (!require_provisioning_pairing_session(session_generation)) goto done;
     setup_stage_set("vm");
+    // Before the connect: the session reports its own state from its own task,
+    // and a later write here would cover it.
+    led_status_set_state(LED_STATE_AUTH_OK);
     if (!connect_preferred_vm_with_gate_held(session_generation)) {
         setup_fail_for_session("vm", "auth_failed", session_generation);
         goto done;
@@ -1117,7 +1120,6 @@ static void on_provision(const char *ssid, const char *password,
     setup_stage_set("done");
     ble_server_send_pairing_status("auth_ok", session_generation);
     if (!require_provisioning_pairing_session(session_generation)) goto done;
-    led_status_set_state(LED_STATE_AUTH_OK);
     if (!complete_setup_and_stop_ble("provision", session_generation)) {
         setup_fail_for_session("storage", "error_storage", session_generation);
         goto done;
@@ -1243,6 +1245,8 @@ static void set_vm_with_gate_held(const char *url) {
     config_set_str("vm_url", url);
     const char *name = (target->vm_name && *target->vm_name) ? target->vm_name : target->vm_url;
     ui_set_vm(name);
+    // Before the connect, so it can't cover the new session's own state.
+    led_status_set_state(LED_STATE_VM_OK);
     if (!connect_vm_target(target)) {
         vm_list_free(vms, count);
         ble_server_send_status("vm_failed");
@@ -1251,7 +1255,6 @@ static void set_vm_with_gate_held(const char *url) {
     }
     vm_list_free(vms, count);
     ble_server_send_status("vm_ok");
-    led_status_set_state(LED_STATE_VM_OK);
 
 done:
     return;
@@ -1485,9 +1488,10 @@ static void reset_default_vm_with_gate_held(void) {
     config_erase_key("vm_url");
     ble_server_send_status("vm_switching");
     led_status_set_state(LED_STATE_VM_SWITCHING);
+    // No screen state is written after a successful connect: the new session
+    // reports its own from its own task, and a later write here could cover it.
     if (connect_preferred_vm_with_gate_held(0)) {
         ble_server_send_status("vm_ok");
-        led_status_set_state(LED_STATE_VM_OK);
     } else {
         ble_server_send_status("vm_failed");
         led_status_set_state(LED_STATE_ERROR);
@@ -2171,13 +2175,13 @@ void app_run(void) {
                     // the stored token and let the 401 path below refresh it if
                     // the server disagrees.
                     if (ensure_access_token_ready_with_gate_held(false, true)) {
+                        // Before the connect, so it can't cover the session's own state.
+                        led_status_set_state(LED_STATE_AUTH_OK);
                         connected = connect_preferred_vm_with_gate_held(0);
                     }
                     operation_gate_give();
                 }
-                if (connected) {
-                    led_status_set_state(LED_STATE_AUTH_OK);
-                } else {
+                if (!connected) {
                     led_status_set_state(LED_STATE_ERROR);
                 }
             } else {
