@@ -241,7 +241,7 @@ Do not update the panel from a locked block or from another task. That is `rende
 | Pocket tests | Broken packager, quotes, history, menu movement, Pomodoro, art choice, a changed recovery pin | Never compiles the screen code |
 | [Simulator](simulator.md) | Layout, ghosting, buttons, sleep and wake, wrong panel commands | Exact timing and greys, Bluetooth, Wi-Fi, memory limits, the real Muse service |
 | SDK host tests | Broken Wi-Fi memory, pairing, tokens, image download, Muse connection | Hardware and the real Muse service |
-| CI | Compile errors, leaked secrets, all three test sets | Anything you can only see on the panel |
+| CI | Compile errors, leaked secrets, all three test sets. Also shows which screens a pull request changes | Anything you can only see on the panel |
 
 From the repo root:
 

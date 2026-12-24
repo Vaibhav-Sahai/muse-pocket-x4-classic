@@ -8,7 +8,8 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from reader import PANELS, Crash, Reader, build
+from compare import compare
+from reader import PANELS, Crash, Reader, build, png
 
 APPS = ("Status", "Quotes", "Weather", "Brief", "History", "Pomodoro", "Info", "Settings")
 
@@ -208,6 +209,24 @@ class Muse(Simulated):
         reader.restart()
         reader.run(20)
         self.assertEqual(reader.state()["cadence"], changed)
+
+
+class Comparing(unittest.TestCase):
+    def test_names_what_changed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            before, after, page = (Path(folder, name) for name in ("before", "after", "page.html"))
+            black, white = png(1, 1, b"\0"), png(1, 1, b"\xff")
+            for where, screens in ((before, {"01-main": black, "02-apps": black, "03-old": black}),
+                                   (after, {"01-main": black, "02-new": black, "03-apps": white})):
+                where.mkdir()
+                for name, data in screens.items():
+                    (where / f"{name}.png").write_bytes(data)
+            self.assertEqual(compare(before, before, page), "None of the 3 screens changed.")
+            self.assertNotIn("<img", page.read_text())
+            self.assertEqual(compare(before, after, page), "Changed: apps. New: new. Gone: old.")
+            self.assertEqual(page.read_text().count("<img"), 6) # apps 4, new 1, old 1
+            with self.assertRaises(ValueError):
+                compare(before, Path(folder, "missing"), page)
 
 
 class Simulator(Simulated):

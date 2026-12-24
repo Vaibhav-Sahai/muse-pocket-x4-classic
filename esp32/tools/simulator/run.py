@@ -3,6 +3,8 @@
 
     run.py                    open a live reader in the browser
     run.py screens FOLDER     save a picture of every screen
+    run.py compare BEFORE AFTER PAGE
+                              put two such folders side by side in a web page
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +15,7 @@ import threading
 import time
 import webbrowser
 
+from compare import compare
 from reader import BUTTONS, HERE, PANELS, BuildError, Crash, Reader, build, watched_files
 
 
@@ -250,12 +253,18 @@ def main():
     screens.add_argument("folder", type=Path)
     screens.add_argument("--ghosting", action="store_true",
                          help="as the glass looks, not as the firmware drew it")
+    comparing = commands.add_parser("compare", help="show which screens differ")
+    for name in ("before", "after", "page"):
+        comparing.add_argument(name, type=Path)
     args = parser.parse_args()
     try:
+        if args.command == "compare":
+            print(compare(args.before, args.after, args.page))
+            return 0
         if args.command == "screens":
             return save_screens(args.panel, args.folder, args.ghosting)
         return serve(args.panel, args.port, not args.no_browser)
-    except (BuildError, Crash) as error:
+    except (BuildError, Crash, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
 

@@ -9,6 +9,33 @@ permissions:
   contents: read
 
 jobs:
+  screen-changes:
+    # Draws every screen without and with the pull request. The run's summary page says
+    # which ones differ and links to the pictures.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the pull request merged into its base, and that base
+      - name: Compare the screens
+        shell: bash # with pipefail, so that a failing comparison is not hidden by tee
+        run: |
+          git worktree add --quiet "$RUNNER_TEMP/base" HEAD^1
+          "$RUNNER_TEMP/base/esp32/tools/simulator/run.py" screens "$RUNNER_TEMP/before"
+          esp32/tools/simulator/run.py screens "$RUNNER_TEMP/after"
+          esp32/tools/simulator/run.py compare "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" \
+            "$RUNNER_TEMP/screen-changes.html" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: page
+        with:
+          path: ${{ runner.temp }}/screen-changes.html
+          archive: false
+      - name: Link to the pictures
+        env:
+          PAGE: ${{ steps.page.outputs.artifact-url }}
+        run: printf '\n[Before and after pictures](%s)\n' "$PAGE" >> "$GITHUB_STEP_SUMMARY"
   build-and-check:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.0.1

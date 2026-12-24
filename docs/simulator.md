@@ -21,6 +21,17 @@ esp32/tools/simulator/run.py screens esp32/tools/simulator/build/before
 
 Add `--ghosting` at the end to keep the leftover ink in the pictures.
 
+To see which screens differ between two such folders:
+
+```sh
+cd esp32/tools/simulator
+./run.py compare build/before build/after build/changes.html
+```
+
+CI does this for every pull request. Open the `screen-changes` check, then **Summary**:
+it names the screens that changed and links to the pictures. You need to be signed in
+to GitHub to open them.
+
 Readers come with one of three panels, and the simulator uses `ssd1677` unless told
 otherwise. Yours is named in the reader's boot log, after `controller`. To use another,
 put `--panel uc8179` or `--panel uc8279` straight after `run.py`.
@@ -75,6 +86,7 @@ with Reader() as reader:
 | File | Job |
 | --- | --- |
 | `run.py`, `page.html` | The live page and `screens` |
+| `compare.py` | The page made by `compare` |
 | `reader.py` | Builds the program, and is the reader you press from Python |
 | `panel.cpp`, `.h` | The three panel controllers and the ink. **Timing and ghosting numbers are here** |
 | `devices.cpp` | Pins, buttons, battery gauge, saved settings, sleep, restart |
