@@ -96,6 +96,7 @@ void on_bottom_tap(bool in_menu, int button) {
             } else {            // open Settings on the recovery row; hold to actually return
                 update([&] {
                     settings_open = true;
+                    force_full = true;
                     selected_row = ROW_RECOVERY;
                 });
             }
@@ -124,6 +125,7 @@ void input_task(void *) {
                     current_view = VIEW_APPS;
                 } else {
                     settings_open = true;
+                    force_full = true;
                     selected_row = 0;
                     active_app = -1;
                 }

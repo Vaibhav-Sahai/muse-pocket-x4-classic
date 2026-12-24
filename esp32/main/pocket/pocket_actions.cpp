@@ -220,6 +220,7 @@ void launch_app(pocket_app_id_t id) {
             current_view = VIEW_MAIN;
             active_app = -1;
             settings_open = true;
+            force_full = true;
             selected_row = 0;
         });
         break;
