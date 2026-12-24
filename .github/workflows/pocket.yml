@@ -36,6 +36,18 @@ jobs:
         env:
           PAGE: ${{ steps.page.outputs.artifact-url }}
         run: printf '\n[Before and after pictures](%s)\n' "$PAGE" >> "$GITHUB_STEP_SUMMARY"
+  simulator:
+    # The simulator tests again, stopping at any memory error or undefined behaviour in the
+    # Pocket's code. Does not wait for the firmware build, so it answers in under a minute.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Simulator tests with memory checks
+        env:
+          SANITIZE: "1"
+        run: python3 -m unittest discover -s esp32/tools/simulator -p 'test_*.py' -v
   build-and-check:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.0.1

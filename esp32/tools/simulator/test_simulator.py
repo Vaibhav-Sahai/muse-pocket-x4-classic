@@ -169,6 +169,83 @@ class Buttons(Simulated):
         reader.press("power", wait=5)
         self.assertTrue(reader.in_crosspoint)
 
+    def test_holding_power_on_the_return_row_returns_to_crosspoint(self):
+        reader = self.ready()
+        reader.press("back") # opens Settings on that row
+        reader.press("confirm", wait=1) # a tap only explains
+        self.assertIn("Hold POWER", reader.state()["toast"])
+        reader.press("power", seconds=3.5)
+        self.assertTrue(reader.in_crosspoint)
+
+    def test_power_tap_shows_the_battery(self):
+        reader = self.ready()
+        reader.press("power", wait=1)
+        self.assertIn("Battery 80%", reader.state()["toast"])
+        reader.set("battery", -1) # no gauge
+        reader.restart()
+        reader.run(20)
+        reader.press("power", wait=1)
+        self.assertIn("Battery --%", reader.state()["toast"])
+
+
+class Apps(Simulated):
+    def open(self, reader, title):
+        reader.press("confirm")
+        while reader.state()["row"] != APPS.index(title):
+            reader.press("bottom_right", wait=1)
+        reader.press("confirm", wait=1)
+
+    def test_pomodoro_runs_in_the_background(self):
+        reader = self.ready()
+        self.open(reader, "Pomodoro")
+        self.assertEqual(reader.state()["screen"], "pomodoro")
+        reader.press("confirm") # start: 25 minutes
+        reader.press("back")
+        reader.press("back")
+        self.assertEqual(reader.state()["screen"], "main")
+        reader.run(24 * 60)
+        self.assertEqual(reader.state()["toast"], "")
+        toasts = set()
+        for _ in range(60):
+            reader.run(2)
+            toasts.add(reader.state()["toast"])
+        self.assertIn("Focus done! Confirm: break", toasts)
+        self.assert_clean(reader)
+
+    def test_pomodoro_pauses(self):
+        reader = self.ready()
+        self.open(reader, "Pomodoro")
+        reader.press("confirm") # start
+        reader.press("confirm", wait=6) # pause
+        paused = reader.frame()
+        reader.run(30 * 60)
+        self.assertEqual(reader.frame(), paused)
+        reader.press("confirm", wait=6) # resume
+        self.assertNotEqual(reader.frame(), paused)
+
+    def test_quotes_do_not_repeat_back_to_back(self):
+        reader = self.ready()
+        shown = []
+        for _ in range(12):
+            reader.press("bottom_right")
+            shown.append(reader.state()["status"])
+        self.assertEqual(reader.state()["screen"], "Quotes")
+        for first, second in zip(shown, shown[1:]):
+            self.assertNotEqual(first, second)
+
+    def test_history_goes_back_through_the_captions(self):
+        reader = self.ready()
+        reader.press("bottom_left", wait=1)
+        self.assertEqual(reader.state()["toast"], "No captions yet")
+        for number in range(1, 8): # it keeps the last 5
+            reader.caption(f"Caption {number}.")
+            reader.run(5)
+        shown = []
+        for _ in range(5):
+            reader.press("bottom_left")
+            shown.append(reader.state()["status"])
+        self.assertEqual(shown, [f"Caption {number}." for number in (6, 5, 4, 3, 7)])
+
 
 class Muse(Simulated):
     def test_caption_is_drawn(self):
@@ -186,6 +263,72 @@ class Muse(Simulated):
         reader.press("confirm", wait=15) # Status is the first app
         self.assertEqual(reader.state()["asks"], 1)
         self.assertIn("Sample status", reader.state()["status"])
+
+    def test_a_caption_waves_and_then_leaves_a_clean_screen(self):
+        reader = self.ready()
+        before = reader.state()
+        reader.caption("Hello there.")
+        reader.run(1.5)
+        waving = reader.frame()
+        reader.run(10)
+        after = reader.state()
+        self.assertNotEqual(reader.frame(), waving)
+        self.assertGreater(after["fast_refreshes"], before["fast_refreshes"]) # the wave
+        self.assertEqual(after["full_refreshes"] - before["full_refreshes"], 2) # before and after
+
+    def test_a_caption_does_not_close_an_app(self):
+        reader = self.ready()
+        reader.press("bottom_right")
+        reader.caption("While you were reading.")
+        reader.run(10)
+        self.assertEqual(reader.state()["screen"], "Quotes")
+        self.assertEqual(reader.state()["status"], "While you were reading.")
+
+    def test_character_picture_is_drawn_and_kept(self):
+        def character(frame): # the canvas below the name
+            return frame[104 * 480:(104 + 480) * 480]
+
+        reader = self.ready()
+        usual = character(reader.frame())
+        # Top half black, bottom half white.
+        reader.picture(b"\0\0" * (480 * 240) + b"\xff\xff" * (480 * 240))
+        reader.run(10)
+        sent = bytes(480 * 240) + b"\xff" * (480 * 240)
+        self.assertEqual(character(reader.frame()), sent)
+        reader.press("confirm") # Apps draws over it
+        reader.press("back", wait=6)
+        self.assertEqual(character(reader.frame()), sent)
+        reader.picture(b"")
+        reader.run(10)
+        self.assertEqual(character(reader.frame()), usual)
+        self.assert_clean(reader)
+
+    def test_offline_says_so_and_recovers(self):
+        reader = self.ready()
+        reader.caption("Still here.")
+        reader.run(10)
+        reader.set("link", "offline")
+        reader.run(10)
+        self.assertNotEqual(reader.state()["connection"], "Connected to Muse")
+        self.assertEqual(reader.state()["status"], "Still here.")
+        reader.press("confirm")
+        reader.press("confirm", wait=1) # Status
+        self.assertEqual(reader.state()["toast"], "Not connected to Muse yet")
+        self.assertEqual(reader.state()["asks"], 0)
+        reader.set("link", "online")
+        reader.run(20)
+        self.assertEqual(reader.state()["connection"], "Connected to Muse")
+
+    def test_requests_are_spaced_out(self):
+        reader = self.ready()
+        reader.press("confirm", seconds=3.5, wait=1) # hold: status and character
+        self.assertEqual(reader.state()["toast"], "Asking Muse...")
+        reader.press("confirm", seconds=3.5, wait=1)
+        self.assertEqual(reader.state()["toast"], "Already asked - give it a moment")
+        self.assertEqual(reader.state()["asks"], 1)
+        reader.run(15)
+        reader.press("confirm", seconds=3.5, wait=1)
+        self.assertEqual(reader.state()["asks"], 2)
 
     def test_pairing(self):
         reader = self.ready()
@@ -209,6 +352,19 @@ class Muse(Simulated):
         reader.restart()
         reader.run(20)
         self.assertEqual(reader.state()["cadence"], changed)
+
+    def test_flipped_orientation_turns_the_picture_around(self):
+        reader = self.ready()
+        normal = reader.frame()
+        reader.press("side_right")
+        reader.press("side_right") # Orientation
+        reader.press("confirm")
+        self.assertTrue(reader.state()["flipped"])
+        reader.press("back", wait=6)
+        self.assertEqual(reader.frame(), normal[::-1])
+        reader.restart()
+        reader.run(20)
+        self.assertEqual(reader.frame(), normal[::-1])
 
 
 class Comparing(unittest.TestCase):
