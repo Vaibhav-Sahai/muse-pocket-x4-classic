@@ -1,4 +1,4 @@
-// Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+// Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *
@@ -64,7 +64,7 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 #define CTRL_STREAM_ID   1
 // One-shot GET /identity for the agent's name (TUNNEL_STREAM_ID is 2).
 #define IDENTITY_STREAM_ID 3
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #define POCKET_INTRO_STREAM_ID 4
 // Once per boot/paired Muse; reconnects retain the display and do not post again.
 static char s_pocket_intro_vm[128] = {};
@@ -1186,7 +1186,7 @@ static void identity_on_frame(identity_fetch &f, const DecodedServiceFrame &fram
     }
 }
 
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 // Match the SDK's Linux send_chat protocol over this already paired session.
 static bool pocket_chat_request(esp_tls_t* tls, ClientSession& session,
                                 uint8_t* svc, uint8_t* env, uint8_t* ws,
@@ -1361,7 +1361,7 @@ static char *build_register_json(void) {
                  , mono ? "status screen" : "animation"
 #endif
                  );
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         snprintf(desc,sizeof(desc),"Draw the character in a 480x480 canvas on the portrait X4 Pro e-paper screen. Caption, name and connection remain visible. Use a baseline JPEG URL or raw big-endian RGB565 (960 bytes per row). Black-and-white line art works best; gray is dithered. The device refreshes once after downloading.");
 #endif
         cJSON *url_required = cJSON_CreateObject();
@@ -1438,7 +1438,7 @@ static char *build_register_json(void) {
                     ota_required, ota_optional);
     }
 
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     cJSON* status_required=cJSON_CreateObject();
     cJSON_AddItemToObject(status_required,"text",string_param("Current activity or status, up to 240 UTF-8 bytes. Use plain ASCII for this pixel font."));
     add_command(commands,"pocket.set_status","Update the caption below the character. The character remains visible. Send meaningful updates; the device batches screen refreshes.",status_required,nullptr);
@@ -1882,7 +1882,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
     noise_ctrl_session_generation_t session_generation = 0;
     pending_json_body control_tx;
     identity_fetch identity = {};
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     bool pocket_intro_requested=false;
 #endif
 
@@ -2060,7 +2060,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
         }
 
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         if(!pocket_intro_requested&&s_register_acked&&strcmp(s_pocket_intro_vm,s_vm_id)!=0) {
             pocket_intro_requested=true;
             if(!pocket_intro_request(tls,session,svc_scratch,env_scratch,ws_buf)) {
@@ -2135,7 +2135,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
                     // One of Muse's extra requests.
                 } else if (frame.stream_id == IDENTITY_STREAM_ID) {
                     identity_on_frame(identity, frame);
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
                 } else if(frame.stream_id==POCKET_INTRO_STREAM_ID) {
                     // Chat body chunks are not device command frames.
                     if(frame.kind==ServiceFrameKind::Response) {

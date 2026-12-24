@@ -1,4 +1,4 @@
-// Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+// Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *
@@ -56,7 +56,7 @@
 #include "image_fetch.h"
 #include "noise_tunnel.h"
 #include "led_status.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
 #endif
 #include "button.h"
@@ -1833,7 +1833,7 @@ static cJSON *bug_report_command(
 static cJSON *on_ws_command(
     const char *command, cJSON *params, const char *request_id,
     noise_ctrl_session_generation_t session_generation) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     if (strcmp(command, "pocket.set_status") == 0) {
         cJSON* text = cJSON_GetObjectItem(params, "text");
         if (!cJSON_IsString(text) || !text->valuestring || strlen(text->valuestring)>240)
@@ -2436,7 +2436,7 @@ static void ota_verify_task(void *arg) {
     (void)arg;
     int64_t deadline = esp_timer_get_time() + OTA_VERIFY_TIMEOUT_US;
     while (esp_timer_get_time() < deadline) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         bool healthy = pocket_local_boot_ready();
         const char* health_check = "local screen and CrossPoint recovery ready";
 #else

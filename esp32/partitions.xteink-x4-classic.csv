@@ -1,4 +1,4 @@
-# X4 Pro OEM dual app layout; OTA uses the ACTUAL device table.
+# X4 Classic dual app layout; OTA uses the ACTUAL device table.
 # Never flash this CSV/table or any bootloader on the cable-free reader.
 # Name, Type, SubType, Offset, Size
 nvs, data, nvs, 0x9000, 0x5000

@@ -1,4 +1,4 @@
-# Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+# Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -33,7 +33,7 @@ endif()
 # A token from gadgets.muse.ai is mgst_ plus 43 canonical base64url characters.
 # Manufacturer builds pair with fleet attestation instead.
 if("${CONFIG_GADGET_SDK_TOKEN}" STREQUAL "")
-    if(CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO)
+    if(CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC)
         message(STATUS "Muse Pocket SDK token is injected only when packaging the private app image.")
     elseif(NOT CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH)
         message(WARNING

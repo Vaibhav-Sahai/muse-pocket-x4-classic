@@ -1,4 +1,4 @@
-# Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+# Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -191,8 +191,8 @@ menu "ESP32 Device SDK"
             bool "reTerminal E1001 7.5 inch UC8179 e-paper (status screen)"
             depends on IDF_TARGET_ESP32S3 && SPIRAM
 
-        config HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
-            bool "Xteink X4 Pro portrait Muse companion"
+        config HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
+            bool "Xteink X4 Classic portrait Muse companion"
             depends on IDF_TARGET_ESP32S3 && SPIRAM
 
         config HOMEHUB_LED_BACKEND_VOICE_RING
@@ -206,17 +206,6 @@ menu "ESP32 Device SDK"
         config HOMEHUB_LED_BACKEND_NONE
             bool "No status LED"
     endchoice
-
-    config POCKET_BOARD_X4_CLASSIC
-        bool "Xteink X4 Classic board (no touch, no frontlight)"
-        depends on HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
-        help
-            Build the Pocket companion for the Xteink X4 Classic instead of
-            the X4 Pro: different EPD DC/RST/BUSY pins, no GT911 touch, no
-            frontlight PWM (GPIO8/GPIO9 are Confirm/Back buttons), and the
-            recovery pin targets the CrossPoint 2.0.0 x4c image. The LED
-            backend choice above stays the Pocket backend; this flag only
-            selects the physical board wiring.
 
     config HOMEHUB_LED_RGB_ORDER
         bool "Addressable LED takes red first (RGB order)"
@@ -232,7 +221,7 @@ menu "ESP32 Device SDK"
         default y if HOMEHUB_LED_BACKEND_IDEASPARK_ST7789
         default y if HOMEHUB_LED_BACKEND_SENSECAP_ST7701
         default y if HOMEHUB_LED_BACKEND_RETERMINAL_UC8179
-        default y if HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+        default y if HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         help
             Set for backends with a display: the status bars, animation and
             agent name (a still status screen on e-paper), and the display.*

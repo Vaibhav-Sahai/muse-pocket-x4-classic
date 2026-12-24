@@ -1,4 +1,4 @@
-// Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+// Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *
@@ -18,7 +18,7 @@
 #include "image_fetch.h"
 #include "led_status.h"
 #include "sdkconfig.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
 #endif
 
@@ -328,7 +328,7 @@ static void fetch_task(void *arg) {
     f->deadline_us = start + FETCH_DEADLINE_MS * 1000LL;
     image_fetch_result_t result = { .code = "download_failed" };
     log_memory("image download start");
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     pocket_image_begin();
 #endif
 
@@ -372,7 +372,7 @@ static void fetch_task(void *arg) {
             fail = draw_raw(f, &rows);
             result.height = rows;
         }
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         // Keep the existing character when a download is incomplete.
         if(fail) pocket_image_abort();
         else if(!pocket_image_complete()) fail="display refresh failed";
@@ -392,7 +392,7 @@ static void fetch_task(void *arg) {
             result.code = NULL;
         }
     }
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     if(!result.ok) pocket_image_abort();
 #endif
     if (f->http) esp_http_client_cleanup(f->http);

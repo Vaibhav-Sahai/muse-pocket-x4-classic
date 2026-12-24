@@ -1,6 +1,5 @@
-// Muse Pocket: portrait e-paper UI and physical controls for the X4 Pro,
-// and the X4 Classic (CONFIG_POCKET_BOARD_X4_CLASSIC: no touch, no
-// frontlight; seven buttons — side Left GPIO0, side Right GPIO7, Power
+// Muse Pocket: portrait e-paper UI and physical controls for the X4
+// Classic (no touch, no frontlight; seven buttons — side Left GPIO0, side Right GPIO7, Power
 // GPIO3, bottom Left GPIO5, bottom Right GPIO2, Confirm GPIO8, Back GPIO9;
 // GPIO6 is the SD power enable, EPD DC/RST/BUSY are 14/10/18).
 #include "sdkconfig.h"
@@ -26,13 +25,11 @@ extern "C" {
 #include "led_status.h"
 #include "pixel_font.h"
 #include "happy_anim.h"
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
 #include "pocket_quotes.h"
 #include "pocket_caption_history.h"
 #include "pocket_apps.h"
 #include "pocket_app_graphics.h"
 #include "pocket_pomodoro.h"
-#endif
 }
 
 namespace {
@@ -52,7 +49,6 @@ int64_t last_status_us=0, last_draw_us=0;
 uint32_t requested_frame=0, finished_frame=0;
 led_state_t state=LED_STATE_BOOT;
 char title[64]="Muse Pocket", status[241]="Pair with Muse to get started";
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
 char toast[48]=""; int64_t toast_until_us=0; // transient button feedback line
 pocket_caption_history_t caption_history{}; // recent Muse captions
 int history_age=0; // 0 = newest caption shown; >0 = browsing older ones
@@ -66,32 +62,19 @@ bool pending_wave=false; // caption arrived in an app: wave once back on main
 int64_t wave_until_us=0; int wave_phase=0; int64_t wave_phase_us=0;
 pocket_pomodoro_t pomodoro{}; bool pomodoro_ready=false;
 int pomodoro_shown_minutes=-1;
-#endif
 i2c_master_bus_handle_t i2c_bus;
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-i2c_master_dev_handle_t touch;
-#endif
 i2c_master_dev_handle_t gauge;
 const int cadences[]={2,5,15,30};
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
 // No Brightness/Warmth rows: the Classic has no frontlight.
 constexpr int MENU_ROWS=5, ROW_REFRESH=0, ROW_ORIENTATION=1, ROW_SLEEP=2,
               ROW_RECOVERY=3, ROW_BACK=4;
-#else
-constexpr int MENU_ROWS=7, ROW_BRIGHTNESS=0, ROW_WARMTH=1, ROW_REFRESH=2,
-              ROW_ORIENTATION=3, ROW_SLEEP=4, ROW_RECOVERY=5, ROW_BACK=6;
-#endif
 
 const char* connection(led_state_t s) {
     switch(s) {
     case LED_STATE_SETUP_IDLE: case LED_STATE_BLE_ADVERTISING: return "Open Muse > Add gadget";
     case LED_STATE_BLE_CONNECTED: return "Phone connected";
     case LED_STATE_PAIRING_CONFIRM_REQUIRED:
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         return "Press SIDE L to confirm";
-#else
-        return "Press LEFT to confirm";
-#endif
     case LED_STATE_WS_CONNECTED: return "Connected to Muse";
     case LED_STATE_WS_DISCONNECTED: return "Reconnecting";
     case LED_STATE_UNPAIRED: return "Pairing required";
@@ -122,29 +105,9 @@ void save_settings() {
     nvs_commit(h); nvs_close(h);
 }
 void light(int b, int warm) {
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     (void)b; (void)warm; // No frontlight; GPIO8/GPIO9 are buttons here.
-#else
-    uint32_t total=std::clamp(b,0,100)*1023/100;
-    uint32_t amber=total*std::clamp(warm,0,100)/100;
-    ledc_set_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_4,total-amber);
-    ledc_update_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_4);
-    ledc_set_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_5,amber);
-    ledc_update_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_5);
-#endif
 }
 void light_init() {
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-    ledc_timer_config_t t={}; t.speed_mode=LEDC_LOW_SPEED_MODE;
-    t.duty_resolution=LEDC_TIMER_10_BIT; t.timer_num=LEDC_TIMER_2;
-    t.freq_hz=25000; t.clk_cfg=LEDC_AUTO_CLK;
-    ESP_ERROR_CHECK(ledc_timer_config(&t));
-    for(int channel=4;channel<=5;++channel) {
-        ledc_channel_config_t c={}; c.gpio_num=channel==4?8:9;
-        c.speed_mode=LEDC_LOW_SPEED_MODE; c.channel=static_cast<ledc_channel_t>(channel);
-        c.timer_sel=LEDC_TIMER_2; ESP_ERROR_CHECK(ledc_channel_config(&c));
-    }
-#endif
     nvs_handle_t h; uint8_t value;
     if(nvs_open("muse_pocket",NVS_READONLY,&h)==ESP_OK) {
         if(nvs_get_u8(h,"light",&value)==ESP_OK) brightness=std::min<int>(100,value);
@@ -161,12 +124,6 @@ bool i2c_read(i2c_master_dev_handle_t dev,uint16_t reg,uint8_t* data,size_t n,bo
     return i2c_master_transmit_receive(dev,wide?r:r+1,wide?2:1,data,n,50)==ESP_OK;
 }
 void peripherals_init() {
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-    pinMode(2,OUTPUT); digitalWrite(2,LOW); // active-low touch rail
-    pinMode(4,OUTPUT); digitalWrite(4,LOW);
-    pinMode(10,OUTPUT); digitalWrite(10,LOW); delay(10);
-    digitalWrite(4,HIGH); delay(60); pinMode(10,INPUT); delay(80);
-#endif
     // Classic: no GT911. GPIO2 is the bottom Right key, GPIO10 is EPD RST;
     // only the shared I2C bus (CW2017 gauge, BM8563 RTC, QMI8658 IMU) is used.
     i2c_master_bus_config_t cfg={}; cfg.i2c_port=I2C_NUM_0;
@@ -175,14 +132,6 @@ void peripherals_init() {
     cfg.flags.enable_internal_pullup=true;
     if(i2c_new_master_bus(&cfg,&i2c_bus)!=ESP_OK) return;
     i2c_device_config_t dev={}; dev.dev_addr_length=I2C_ADDR_BIT_LEN_7; dev.scl_speed_hz=100000;
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-    for(uint8_t address:{0x5d,0x14}) {
-        if(i2c_master_probe(i2c_bus,address,50)==ESP_OK) {
-            dev.device_address=address;
-            i2c_master_bus_add_device(i2c_bus,&dev,&touch); break;
-        }
-    }
-#endif
     dev.device_address=0x63;
     if(i2c_master_probe(i2c_bus,0x63,50)==ESP_OK) i2c_master_bus_add_device(i2c_bus,&dev,&gauge);
 }
@@ -228,7 +177,6 @@ void default_character() {
         rect(x0+x*scale,y0+y*scale,scale,scale,c?luma((be>>8)|(be<<8)):255);
     }
 }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
 // Consistent footer hint bar (Apple HIG, adapted to button-only e-ink):
 // Clarity — the primary action and its button are named in plain verbs;
 // Discoverability — long-press paths are hinted, never the only path;
@@ -293,7 +241,6 @@ void draw_wave_overlay() {
     for(int f=0;f<4;++f) rect(cx-16+f*9+tilt*(f-1)/2,cy-38,7,34,0);
     rect(cx+16+tilt/2,cy-14,16,8,0); // thumb
 }
-#endif
 void compose() {
     memset(canvas,255,W*H);
     char bat[20]; snprintf(bat,sizeof(bat),battery>=0?"%d%%":"--%%",battery);
@@ -302,7 +249,6 @@ void compose() {
         centred("Sleeping",62,4); default_character();
         centred("Press POWER to wake",650,2); return;
     }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     if(classic_view==VIEW_APPS) {
         centred("Apps",52,4);
         draw_app_art(POCKET_ART_LAUNCHER,(W-220)/2,92,220);
@@ -372,32 +318,20 @@ void compose() {
                            :"BOTTOM L Reset - SIDE R Apps - POWER Pause/Resume");
         return;
     }
-#endif
     if(menu) {
         centred("Settings",52,4);
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         draw_app_art(POCKET_ART_SETTINGS,(W-190)/2,92,190);
-#endif
         char rows[MENU_ROWS][64];
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-        snprintf(rows[ROW_BRIGHTNESS],64,"Brightness: %d%%",brightness);
-        snprintf(rows[ROW_WARMTH],64,"Warmth: %d%%",warmth);
-#endif
         snprintf(rows[ROW_REFRESH],64,"Refresh: every %ds",cadence);
         snprintf(rows[ROW_ORIENTATION],64,"Orientation: %s",flipped?"flipped":"normal");
         snprintf(rows[ROW_SLEEP],64,"Sleep");
         snprintf(rows[ROW_RECOVERY],64,"%s",recovery?"Return to CrossPoint":"CrossPoint not verified");
         snprintf(rows[ROW_BACK],64,"Back to Muse");
         for(int i=0;i<MENU_ROWS;++i) {
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
             int y=306+i*72; // below the Settings graphic
-#else
-            int y=156+i*72;
-#endif
             if(i==selected) {rect(14,y,W-28,3,0);rect(14,y+54,W-28,3,0);text(">",22,y+16,3);}
             text(rows[i],48,y+18,2);
         }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         if(selected==ROW_RECOVERY)
             classic_footer(recovery?"Hold POWER Return to CrossPoint"
                                     :"CrossPoint not verified",
@@ -411,13 +345,8 @@ void compose() {
         else
             classic_footer("CONFIRM Change   BACK Exit",
                            "BOTTOM L/R Move - SIDE R Next - POWER Change");
-#else
-        text("RIGHT: next  POWER: change",30,720,2);
-        text("Hold POWER on Return to restore",24,753,2);
-#endif
         return;
     }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     if(active_app>=0) centred(pocket_apps[active_app].name,60,4);
     else centred(title,60,4);
     if(active_app>=0)
@@ -425,14 +354,8 @@ void compose() {
     else if(custom_avatar) memcpy(canvas+AVATAR_Y*W,avatar,AVATAR*W);
     else default_character();
     if(active_app<0&&esp_timer_get_time()<wave_until_us) draw_wave_overlay();
-#else
-    centred(title,60,4);
-    if(custom_avatar) memcpy(canvas+AVATAR_Y*W,avatar,AVATAR*W);
-    else default_character();
-#endif
     rect(24,603,W-48,2,0);
     wrapped(status,625);
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     if(active_app>=0) {
         const char* secondary=
             pocket_apps[active_app].id==POCKET_APP_QUOTES
@@ -446,10 +369,6 @@ void compose() {
                        ?"CONFIRM Apps   BOTTOM R Quote"
                        :connection(state),
                    "BACK Settings - BOTTOM L History - Hold BACK CrossPoint");
-#else
-    centred(connection(state),755,2);
-    text("RIGHT: settings",140,782,1);
-#endif
 }
 void encode() {
     memset(frame,255,FRAME);
@@ -467,10 +386,8 @@ void render_task(void*) {
         xSemaphoreTake(lock_,portMAX_DELAY);
         int64_t now=esp_timer_get_time();
         bool immediate=menu||sleeping||force_full||requested_frame>finished_frame;
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         immediate=immediate||classic_view!=VIEW_MAIN||active_app>=0
             ||now<wave_until_us; // wave frames bypass caption cadence
-#endif
         if(!immediate && last_status_us>last_draw_us && now-last_draw_us<cadence*1000000LL) {
             wait=pdMS_TO_TICKS(std::max<int64_t>(1,(cadence*1000000LL-(now-last_draw_us))/1000));
             xSemaphoreGive(lock_); continue;
@@ -494,14 +411,9 @@ void render_task(void*) {
         if(go_to_sleep) {
             light(0,warmth);
             if(bus.healthy()) panel->deepSleep(bus);
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
             // GPIO6 is the SD card's active-low power enable: HIGH powers it
             // down. GPIO2/GPIO5 are buttons on this board; never drive them.
             pinMode(6,OUTPUT);digitalWrite(6,HIGH);
-#else
-            digitalWrite(2,HIGH);
-            pinMode(5,OUTPUT);digitalWrite(5,HIGH);
-#endif
         }
         xSemaphoreTake(lock_,portMAX_DELAY);finished_frame=ticket;xSemaphoreGive(lock_);
         xSemaphoreGive(image_done);
@@ -514,11 +426,7 @@ void sleep_now() {
         ESP_LOGE(TAG,"sleep screen or panel power-down failed; leaving recovery buttons active");
         return;
     }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     gpio_hold_en(GPIO_NUM_10); // EPD RST on Classic (GPIO14 is EPD DC)
-#else
-    gpio_hold_en(GPIO_NUM_14);
-#endif
     gpio_hold_en(GPIO_NUM_1);
     gpio_deep_sleep_hold_en();
     esp_sleep_enable_ext1_wakeup_io(1ULL<<3,ESP_EXT1_WAKEUP_ANY_LOW);
@@ -528,32 +436,23 @@ void sleep_now() {
 void activate() {
     xSemaphoreTake(lock_,portMAX_DELAY);
     switch(selected) {
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-    case ROW_BRIGHTNESS: brightness=(brightness+25)%125; light(brightness,warmth);save_settings();break;
-    case ROW_WARMTH: warmth=(warmth+25)%125; light(brightness,warmth);save_settings();break;
-#endif
     case ROW_REFRESH: for(int i=0;i<4;++i) if(cadence==cadences[i]) {cadence=cadences[(i+1)%4];break;} save_settings();break;
     case ROW_ORIENTATION: flipped=!flipped;force_full=true;save_settings();break;
     case ROW_SLEEP: xSemaphoreGive(lock_);sleep_now();return;
     case ROW_RECOVERY: // Recovery requires a deliberate hold, never a tap.
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         snprintf(toast,sizeof(toast),"%s",
                  recovery?"Hold POWER to return to CrossPoint"
                           :"CrossPoint not verified - cannot return");
         toast_until_us=esp_timer_get_time()+4000000;
-#endif
         break;
     case ROW_BACK: menu=false;force_full=true;
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         if(pending_wave&&!sleeping){pending_wave=false;
             wave_until_us=esp_timer_get_time()+2100000;wave_phase=0;
             wave_phase_us=esp_timer_get_time();}
-#endif
         break;
     }
     xSemaphoreGive(lock_);notify();
 }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
 // Classic bottom cluster: Left GPIO5, Right GPIO2, Confirm GPIO8, Back GPIO9
 // (active-low; FreeInk XTEINK_X4_CLASSIC and PapyriX kX4ClassicProfile agree).
 // Side Left GPIO0 stays with the SDK setup button; side Right/Power above.
@@ -700,7 +599,6 @@ void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (holds handled b
         }
     }
 }
-#endif
 void input_task(void*) {
     bool was_right=false,was_power=false,fired=false,touched=false; (void)touched;
     int64_t right_down=0,power_down=0,last_battery=0;
@@ -709,18 +607,12 @@ void input_task(void*) {
         bool right=digitalRead(7)==LOW,power=digitalRead(3)==LOW;
         if(right&&!was_right) right_down=now;
         if(!right&&was_right&&now-right_down>=50000) {
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
             xSemaphoreTake(lock_,portMAX_DELAY);
             if(menu) selected=(selected+1)%MENU_ROWS;
             else if(classic_view==VIEW_APPS) selected_app=pocket_app_nav(selected_app,+1);
             else if(classic_view!=VIEW_MAIN) classic_view=VIEW_APPS;
             else {menu=true;selected=0;active_app=-1;}
             xSemaphoreGive(lock_);notify();
-#else
-            xSemaphoreTake(lock_,portMAX_DELAY);
-            if(!menu) {menu=true;selected=0;} else selected=(selected+1)%MENU_ROWS;
-            xSemaphoreGive(lock_);notify();
-#endif
         }
         if(power&&!was_power) {power_down=now;fired=false;}
         if(power&&!fired&&now-power_down>=3000000) {
@@ -731,7 +623,6 @@ void input_task(void*) {
         if(!power&&was_power&&!fired&&now-power_down>=50000) {
             xSemaphoreTake(lock_,portMAX_DELAY);bool in_menu=menu;xSemaphoreGive(lock_);
             if(in_menu) activate();
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
             else {
                 xSemaphoreTake(lock_,portMAX_DELAY);classic_view_t view=classic_view;
                 int app=selected_app;xSemaphoreGive(lock_);
@@ -741,11 +632,7 @@ void input_task(void*) {
                 else {xSemaphoreTake(lock_,portMAX_DELAY);force_full=true;xSemaphoreGive(lock_);
                       notify();classic_info_toast();}
             }
-#else
-            else {xSemaphoreTake(lock_,portMAX_DELAY);force_full=true;xSemaphoreGive(lock_);notify();}
-#endif
         }
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         {
             static const int keys[4]={5,2,8,9};
             static bool was_key[4]={}; static int64_t key_down[4]={};
@@ -816,26 +703,6 @@ void input_task(void*) {
                 xSemaphoreTake(lock_,portMAX_DELAY);toast[0]=0;xSemaphoreGive(lock_);notify();
             }
         }
-#endif
-#if !CONFIG_POCKET_BOARD_X4_CLASSIC
-        uint8_t touch_status=0;
-        if(i2c_read(touch,0x814e,&touch_status,1,true)&&(touch_status&0x80)) {
-            uint8_t point[8]={};
-            bool contact=(touch_status&0x0f)&&i2c_read(touch,0x8150,point,8,true);
-            if(contact&&!touched) {
-                int x=point[0]|point[1]<<8,y=point[2]|point[3]<<8;
-                xSemaphoreTake(lock_,portMAX_DELAY);
-                if(flipped) {x=W-1-x;y=H-1-y;}
-                bool change=menu&&x>=0&&x<W&&y>=156&&y<156+MENU_ROWS*72;
-                if(change) selected=std::clamp((y-156)/72,0,MENU_ROWS-1);
-                else if(y>=740) menu=!menu;
-                xSemaphoreGive(lock_);
-                if(change) activate();else notify();
-            }
-            touched=contact;
-            uint8_t clear[]={0x81,0x4e,0};i2c_master_transmit(touch,clear,sizeof(clear),50);
-        }
-#endif
         if(now-last_battery>=60000000 || !last_battery) {
             uint8_t soc=0;
             if(i2c_read(gauge,0x04,&soc,1,false)&&soc<=100) {
@@ -866,12 +733,8 @@ extern "C" bool led_status_init(void) {
     }
     if(uc) {
         auto v=version[2];BoardConfig::ACTIVE.displayControllerVariant=v;
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
         // Classic stock ID table: 0x01/0x40 UC8179; 0x02/0x68/0x69/0x41/0x42 UC8279.
         bool uc8279=v==0x02||v==0x68||v==0x69||v==0x41||v==0x42;
-#else
-        bool uc8279=v==2||v==3||v==0x67||v==0x68||v==0x69;
-#endif
         panel=uc8279?&freeink::uc8279X4Driver():&freeink::uc8179Driver();
         ESP_LOGI(TAG,"controller %s variant %02x",uc8279?"UC8279":"UC8179",v);
     } else {panel=&freeink::ssd1677Driver();ESP_LOGI(TAG,"controller SSD1677");}
@@ -880,10 +743,8 @@ extern "C" bool led_status_init(void) {
     if(!bus.healthy()) return false;
     light_init();peripherals_init();recovery=pocket_recovery_available();
     pinMode(7,INPUT_PULLUP);pinMode(3,INPUT_PULLUP);
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     pinMode(5,INPUT_PULLUP);pinMode(2,INPUT_PULLUP);
     pinMode(8,INPUT_PULLUP);pinMode(9,INPUT_PULLUP);
-#endif
     if(xTaskCreate(render_task,"pocket_display",6144,nullptr,3,&renderer)!=pdPASS)return false;
     if(xTaskCreate(input_task,"pocket_input",6144,nullptr,2,nullptr)!=pdPASS)return false;
     xSemaphoreTake(lock_,portMAX_DELAY);initialized=true;xSemaphoreGive(lock_);
@@ -909,7 +770,6 @@ extern "C" void led_status_set_title(const char* value) {
 extern "C" void pocket_set_status(const char* value) {
     if(!renderer)return;
     xSemaphoreTake(lock_,portMAX_DELAY);custom_status=true;snprintf(status,sizeof(status),"%s",value?value:"");last_status_us=esp_timer_get_time();
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     pocket_caption_history_push(&caption_history,status);
     history_age=0;caption_updated_us=last_status_us;
     // New caption: wave now on the character screen, else queue one
@@ -922,19 +782,14 @@ extern "C" void pocket_set_status(const char* value) {
     case POCKET_WAVE_PENDING: pending_wave=true;break;
     case POCKET_WAVE_NONE: break;
     }
-#endif
     xSemaphoreGive(lock_);notify();
 }
 extern "C" void pocket_toast(const char* value) {
-#if CONFIG_POCKET_BOARD_X4_CLASSIC
     if(!renderer||!value)return;
     xSemaphoreTake(lock_,portMAX_DELAY);
     snprintf(toast,sizeof(toast),"%s",value);
     toast_until_us=esp_timer_get_time()+4000000;
     xSemaphoreGive(lock_);notify();
-#else
-    (void)value; // Pro has no toast line; behavior unchanged.
-#endif
 }
 extern "C" void pocket_set_frontlight(int value,int temperature) {
     if(!renderer)return;
