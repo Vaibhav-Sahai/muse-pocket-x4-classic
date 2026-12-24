@@ -75,7 +75,8 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 #define RECONNECT_MAX_MS          15000
 #define RECONNECT_AUTH_FAILED_MS  60000
 #define RECONNECT_DELAY_STEP_MS   250
-#define KEEPALIVE_INTERVAL_MS     60000
+// 20 s: a proxy or NAT on the way may drop a connection that is quiet for longer.
+#define KEEPALIVE_INTERVAL_MS     20000
 #define POWER_SAVE_QUIET_MS       1000    // noise_ctrl_set_power_save(): quiet this long,
 #define POWER_SAVE_POLL_MS        100     // then poll this often
 #define IDLE_QUIET_MS             50      // otherwise quiet this long,

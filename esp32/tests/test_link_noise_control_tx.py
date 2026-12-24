@@ -56,7 +56,8 @@ class LinkNoiseControlTxTest(unittest.TestCase):
                                   if line.startswith(("#define CTRL_STREAM_ID",
                                                       "#define CTRL_BODY_CHUNK_MAX",
                                                       "#define OUT_SVC_SCRATCH",
-                                                      "#define OUT_ENV_SCRATCH")))
+                                                      "#define OUT_ENV_SCRATCH",
+                                                      "#define KEEPALIVE_INTERVAL_MS")))
             ws_start = control.index("#define WS_BUF_SIZE")
             ws_end = control.index("\n", ws_start)
             constants += "\n" + control[ws_start:ws_end]
