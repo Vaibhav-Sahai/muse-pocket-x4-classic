@@ -1,5 +1,5 @@
 // Muse Pocket: X4 Classic mini-app registry. Add an entry here plus a
-// launch case in pocket_status.cpp to slot in a future mini-app.
+// launch case in pocket_actions.cpp to slot in a future mini-app.
 // Pure data + navigation logic, host-testable.
 #pragma once
 #include <stddef.h>
