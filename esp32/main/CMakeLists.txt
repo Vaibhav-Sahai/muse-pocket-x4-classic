@@ -1,4 +1,4 @@
-# Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+# Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -72,7 +72,7 @@ set(GADGET_REQUIRES
 )
 
 # E-paper has its own status screen in place of led_status.c.
-if(CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO)
+if(CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC)
     list(APPEND GADGET_SRCS "pocket_status.cpp" "pocket_recovery.c" "pocket_token.c")
 elseif(CONFIG_HOMEHUB_LED_BACKEND_RETERMINAL_UC8179)
     list(APPEND GADGET_SRCS "epaper_status.c")

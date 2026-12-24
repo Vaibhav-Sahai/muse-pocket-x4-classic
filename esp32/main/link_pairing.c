@@ -1,4 +1,4 @@
-// Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+// Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *

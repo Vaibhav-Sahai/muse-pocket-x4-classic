@@ -1,4 +1,4 @@
-// Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+// Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *
@@ -56,7 +56,7 @@
 #include "image_fetch.h"
 #include "noise_tunnel.h"
 #include "led_status.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
 #endif
 #include "button.h"
@@ -1833,25 +1833,13 @@ static cJSON *bug_report_command(
 static cJSON *on_ws_command(
     const char *command, cJSON *params, const char *request_id,
     noise_ctrl_session_generation_t session_generation) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     if (strcmp(command, "pocket.set_status") == 0) {
         cJSON* text = cJSON_GetObjectItem(params, "text");
         if (!cJSON_IsString(text) || !text->valuestring || strlen(text->valuestring)>240)
             return command_error("invalid_params", "text must contain at most 240 UTF-8 bytes");
         pocket_set_status(text->valuestring);
         cJSON* result = cJSON_CreateObject();
-        cJSON_AddBoolToObject(result,"ok",true);
-        return result;
-    }
-    if (strcmp(command, "pocket.set_frontlight") == 0) {
-        cJSON* brightness=cJSON_GetObjectItem(params,"brightness");
-        cJSON* warmth=cJSON_GetObjectItem(params,"warmth");
-        if (!cJSON_IsNumber(brightness) || !cJSON_IsNumber(warmth) ||
-            brightness->valuedouble<0 || brightness->valuedouble>100 ||
-            warmth->valuedouble<0 || warmth->valuedouble>100)
-            return command_error("invalid_params","brightness and warmth must be 0-100");
-        pocket_set_frontlight(brightness->valueint,warmth->valueint);
-        cJSON* result=cJSON_CreateObject();
         cJSON_AddBoolToObject(result,"ok",true);
         return result;
     }
@@ -2436,7 +2424,7 @@ static void ota_verify_task(void *arg) {
     (void)arg;
     int64_t deadline = esp_timer_get_time() + OTA_VERIFY_TIMEOUT_US;
     while (esp_timer_get_time() < deadline) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         bool healthy = pocket_local_boot_ready();
         const char* health_check = "local screen and CrossPoint recovery ready";
 #else

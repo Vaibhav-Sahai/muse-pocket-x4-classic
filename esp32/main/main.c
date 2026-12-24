@@ -1,4 +1,4 @@
-// Modified by Muse Pocket: X4 Pro companion support and preserved recovery.
+// Modified by Muse Pocket: X4 Classic companion support and preserved recovery.
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *
@@ -17,7 +17,7 @@
 
 #include "sdkconfig.h"
 #include "app.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
 #endif
 #include "esp_log.h"
@@ -27,7 +27,7 @@
 #endif
 
 void app_main(void) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_PRO
+#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     pocket_boot_guard();
 #endif
 #if CONFIG_HOMEHUB_SUPPORT_BUG_REPORT

@@ -1,7 +1,7 @@
-<!-- Modified by Muse Pocket: X4 Pro routing takes precedence in this repository. -->
-For **Xteink X4 Pro / Muse Pocket**, use the [root agent guide](../../AGENTS.md)
+<!-- Modified by Muse Pocket: X4 Classic routing takes precedence in this repository. -->
+For **Xteink X4 Classic / Muse Pocket**, use the [root agent guide](../../AGENTS.md)
 and the Pocket app-only SD update. The upstream instructions below concern
-adding other SDK boards; they do not authorize full flashing of an X4 Pro.
+adding other SDK boards; they do not authorize full flashing of an X4 Classic.
 
 <!--
 Copyright (c) Meta Platforms, Inc. and affiliates.
