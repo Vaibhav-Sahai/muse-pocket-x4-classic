@@ -76,7 +76,11 @@ class LinkEncryptedPairingContractTest(unittest.TestCase):
         self.assertIn("#define PAIRING_VERSION 5", TRANSCRIPT_H.read_text())
         # Pairing uses no shared fleet HMAC secret.
         self.assertNotIn("CONFIG_HOMEHUB_PAIRING_FLEET_SECRET_HEX", combined)
-        self.assertIn("CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH", combined)
+        # Community pairing only: no manufacturer key is read or used to sign.
+        self.assertNotIn("CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH", combined)
+        for manufacturer_only in ("esp_efuse", "psa_sign_hash", "psa_import_key",
+                                  "device_proof", "PAIRING_AUTH)"):
+            self.assertNotIn(manufacturer_only, pairing)
         self.assertNotIn("BACKEND_PUBKEY", combined)
         self.assertNotIn("pairing_server_attestation", BLE_SERVER_C.read_text())
 
