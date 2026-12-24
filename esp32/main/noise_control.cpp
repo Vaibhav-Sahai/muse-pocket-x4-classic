@@ -1033,32 +1033,8 @@ static char *build_register_json(void) {
 
     int disp_w, disp_h;
     if (led_status_display_info(&disp_w, &disp_h)) {
-        // The agent prepares images from this, so it states the bit depth.
         bool mono = led_status_display_bits() == 1;
         char desc[1024];
-        snprintf(desc, sizeof(desc),
-                 "Download an image and draw it on the %dx%d %s. Takes a "
-                 "baseline "
-                 "(not progressive) JPEG, shrunk 1/2, 1/4 or 1/8 on the "
-                 "device if needed and centred across, or raw RGB565 (high "
-                 "byte first, %d bytes per row).%s Plain http:// uses the least "
-                 "device memory. Replies when the image is drawn. Hides the "
-                 "%s until display.show_animation.",
-                 disp_w, disp_h,
-                 mono ? "black and white e-paper screen, 1 bit per pixel"
-                      : "colour screen, 16 bits per pixel (RGB565)",
-                 disp_w * 2,
-                 mono ? " The screen has no gray or colour: the device "
-                        "dithers them to black and white dots, so photos "
-                        "look grainy, and text and line art are sharpest "
-                        "in pure black and white (#000000 and #ffffff are "
-                        "shown exactly). It refreshes once the whole image "
-                        "is in, taking about 2 s and flashing, so send one "
-                        "whole screen rather than several parts. The image "
-                        "stays on screen without power."
-                      : ""
-                 , mono ? "status screen" : "animation"
-                 );
         snprintf(desc,sizeof(desc),"Draw the character in a 480x480 canvas on the portrait X4 Classic e-paper screen. Caption, name and connection remain visible. Use a baseline JPEG URL or raw big-endian RGB565 (960 bytes per row). Black-and-white line art works best; gray is dithered. The device refreshes once after downloading.");
         cJSON *url_required = cJSON_CreateObject();
         cJSON_AddItemToObject(url_required, "url",

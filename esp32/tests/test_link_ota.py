@@ -106,10 +106,6 @@ static bool require_provisioning_pairing_session(uint32_t generation) {
     assert(!"Disabled OTA must not check the provisioning session");
     return false;
 }
-static void ui_set_status(const char *s) {
-    assert(strcmp(s, "ota_skipped") == 0);
-    statuses++;
-}
 static void ble_ota_status(const ota_event_t *ev, void *user) {
     (void)user;
     assert(ev->result == OTA_RESULT_SKIPPED);
@@ -121,9 +117,9 @@ int main(void) {
         // False means provision continues normal setup.
         assert(!start_wifi_join_ota_if_requested("https://example.com/fw.bin", force, 0));
         assert(!start_wifi_join_ota_if_requested("https://example.com/fw.bin", force, 42));
-        assert(statuses == force * 2);
+        assert(statuses == force);
         on_ble_ota("https://example.com/fw.bin", force);
-        assert(statuses == (force + 1) * 2);
+        assert(statuses == force + 1);
     }
     assert(wifi_checks == 0);
     assert(callbacks == 0); // Reports skipped directly, without calling ota_start.

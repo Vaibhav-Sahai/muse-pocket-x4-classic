@@ -28,17 +28,10 @@ static const char *TAG = "link.config";
 static const char *NS = "homehub";
 static const char *SETUP_COMPLETE_KEY = "setup_complete";
 
-static bool nvs_encryption_possible(void) {
-    ESP_LOGI(TAG, "NVS encryption not compiled in");
-    return false;
-}
-
 void config_store_init(void) {
-    bool encrypted = nvs_encryption_possible();
-    ESP_LOGI(TAG, "NVS mode: %s", encrypted ? "encrypted" : "plaintext");
-    esp_err_t err = encrypted
-        ? nvs_flash_init()
-        : nvs_flash_init_partition(NVS_DEFAULT_PART_NAME);
+    // Stored in plaintext: this build has no NVS encryption.
+    ESP_LOGI(TAG, "NVS mode: plaintext");
+    esp_err_t err = nvs_flash_init_partition(NVS_DEFAULT_PART_NAME);
 
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_LOGE(TAG, "NVS requires explicit recovery; refusing identity erase: %s",
