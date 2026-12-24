@@ -67,7 +67,6 @@ class LinkEndpointLifecycleTest(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "vm_api.h"
-#include "diagnostic_log.h"
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGE(...) ((void)0)
 #define ESP_OK 0
@@ -81,7 +80,7 @@ static bool s_ota_pending_verify;
 static char stored[4][256];
 static bool complete, provisioned, booting, checked_setup;
 static const char *fail_key;
-static int failures, disconnects, log_clears;
+static int failures, disconnects;
 static const char *custom_api = "https://custom-api.example";
 static const char *custom_api_v2 = "https://custom-api-v2.example";
 static const char *custom_noise = "custom-noise.example";
@@ -115,10 +114,6 @@ static bool config_clear_setup(void) {
 }
 static bool clear_setup_credentials(void) { return config_clear_setup(); }
 static void disconnect_vm_transports(void) { disconnects++; }
-void diagnostic_log_clear(void) {
-    assert(disconnects > log_clears);
-    log_clears++;
-}
 static void wifi_mgr_disconnect(void) {}
 static void ui_set_vm(const char *value) { (void)value; }
 static void ui_set_wifi(const char *value) { (void)value; }
@@ -157,7 +152,7 @@ static void expect_endpoints(const char *api_url, const char *noise_host) {
 static void reset_fixture(void) {
     fail_key = NULL;
     booting = checked_setup = false;
-    failures = disconnects = log_clears = 0;
+    failures = disconnects = 0;
     config_clear_setup();
     vm_api_set_base_url(NULL);
     noise_ctrl_set_host(NULL);
@@ -188,7 +183,7 @@ int main(void) {
     reset_fixture();
     assert(apply_endpoints(custom_api, custom_noise));
     assert(setup_wipe_to_clean());
-    assert(disconnects == 1 && log_clears == 1);
+    assert(disconnects == 1);
     expect_endpoints(VM_API_DEFAULT_BASE_URL, NOISE_DEFAULT_HOST);
     assert(apply_endpoints(NULL, NULL));
     expect_endpoints(VM_API_DEFAULT_BASE_URL, NOISE_DEFAULT_HOST);
@@ -224,7 +219,7 @@ int main(void) {
         assert(apply_endpoints(custom_api, custom_noise));
         fail_key = failed_keys[i];
         assert(!apply_endpoints(custom_api, NULL));
-        assert(failures == 1 && log_clears == 1);
+        assert(failures == 1);
         expect_endpoints(VM_API_DEFAULT_BASE_URL, NOISE_DEFAULT_HOST);
     }
     check_boot(false, false, false, false);  // Orphan endpoint keys.

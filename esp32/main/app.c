@@ -59,8 +59,6 @@
 #include "net_discovery.h"
 #include "ota.h"
 #include "link_pairing.h"
-#include "bug_report.h"
-#include "diagnostic_log.h"
 #define WIFI_WITHOUT_PAIRING 0
 
 static const char *TAG = "link.app";
@@ -561,7 +559,6 @@ static void setup_disconnect_to_clean(void) {
     wifi_mgr_disconnect();
     ui_set_vm(NULL);
     ui_set_wifi(NULL);
-    diagnostic_log_clear();
 }
 
 static bool setup_wipe_to_clean(void) {
@@ -1712,39 +1709,6 @@ static cJSON *list_vms_command(void) {
     return result;
 }
 
-#if CONFIG_HOMEHUB_SUPPORT_BUG_REPORT
-static cJSON *bug_report_command(
-    const char *request_id,
-    noise_ctrl_session_generation_t session_generation) {
-    cJSON *async = cJSON_CreateObject();
-    if (!async || !cJSON_AddBoolToObject(async, "_async", true)) {
-        cJSON_Delete(async);
-        return command_error("out_of_memory", "failed to start bug report");
-    }
-
-    bug_report_start_status_t status = bug_report_start(
-        request_id, session_generation);
-    if (status == BUG_REPORT_START_ACCEPTED) return async;
-    cJSON_Delete(async);
-
-    switch (status) {
-        case BUG_REPORT_START_INVALID_REQUEST_ID:
-            return command_error("invalid_params", "request_id is invalid");
-        case BUG_REPORT_START_INVALID_SESSION:
-            return command_error("unavailable", "control session is unavailable");
-        case BUG_REPORT_START_BUSY:
-            return command_error("busy", "another bug report is active");
-        case BUG_REPORT_START_TASK_UNAVAILABLE:
-            return command_error(
-                "unavailable", "bug report worker is unavailable");
-        case BUG_REPORT_START_OUT_OF_MEMORY:
-            return command_error("out_of_memory", "failed to start bug report");
-        case BUG_REPORT_START_ACCEPTED:
-        default:
-            return command_error("internal", "failed to start bug report");
-    }
-}
-#endif
 
 static cJSON *on_ws_command(
     const char *command, cJSON *params, const char *request_id,
@@ -1798,11 +1762,6 @@ static cJSON *on_ws_command(
     if (strcmp(command, "device.unpair") == 0) {
         return queue_ws_control(WS_CONTROL_UNPAIR, NULL);
     }
-#if CONFIG_HOMEHUB_SUPPORT_BUG_REPORT
-    if (strcmp(command, "bug.report") == 0) {
-        return bug_report_command(request_id, session_generation);
-    }
-#endif
 #if CONFIG_HOMEHUB_TUNNEL
     if (strcmp(command, "device.discover") == 0) {
         discover_task_args_t *args = calloc(1, sizeof(*args));

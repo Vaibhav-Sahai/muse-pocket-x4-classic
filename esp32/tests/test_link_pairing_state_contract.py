@@ -62,30 +62,21 @@ class LinkPairingStateContractTest(unittest.TestCase):
         self.assertIn("s_vm_auth_refresh_interval_us = VM_AUTH_REFRESH_RETRY_INTERVAL_US", locked)
         self.assertIn("s_vm_auth_refusals = 0", locked)
 
-    def test_setup_disconnect_clears_diagnostics_after_transport_teardown(self) -> None:
+    def test_setup_disconnect_tears_down_transports_before_wifi(self) -> None:
         source = APP_C.read_text()
         disconnect = _function_body(source, "static void setup_disconnect_to_clean(")
         order = [
             disconnect.index("disconnect_vm_transports()"),
             disconnect.index("wifi_mgr_disconnect()"),
-            disconnect.index("diagnostic_log_clear()"),
         ]
         self.assertEqual(order, sorted(order))
 
         # Server unpair clears credentials before acknowledging the command;
-        # its later teardown must use the same diagnostic cleanup as BLE reset.
+        # its later teardown must use the same cleanup as BLE reset.
         precleared = _function_body(
             source, "static void finish_precleared_setup_reset_with_gate_held("
         )
         self.assertIn("setup_disconnect_to_clean()", precleared)
-        self.assertNotIn(
-            "diagnostic_log_clear()",
-            _function_body(source, "static void disconnect_vm_transports("),
-        )
-        self.assertNotIn(
-            "diagnostic_log_clear()",
-            _function_body(source, "static void on_client_disconnected("),
-        )
 
     def test_setup_fail_wipes_reports_and_stays_advertising(self) -> None:
         body = _function_body(APP_C.read_text(), "static void setup_fail_for_session(")

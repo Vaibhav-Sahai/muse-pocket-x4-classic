@@ -19,16 +19,9 @@
 #include "app.h"
 #include "pocket.h"
 #include "esp_log.h"
-#include "diagnostic_log.h"
 
 void app_main(void) {
     pocket_boot_guard();
-#if CONFIG_HOMEHUB_SUPPORT_BUG_REPORT
-    if (!diagnostic_log_init()) {
-        ESP_LOGW("link.main",
-                 "support log capture disabled: PSRAM unavailable");
-    }
-#endif
     ESP_LOGI("link.main", CONFIG_GADGET_PRODUCT_NAME " starting");
     app_run();
 }

@@ -61,21 +61,6 @@ menu "ESP32 Device SDK"
             Each refresh is one call to the endpoint that can mint unusable
             tokens after an idle period, so keep this long. Set 0 to disable.
 
-    config HOMEHUB_SUPPORT_BUG_REPORT
-        bool "Enable private support bug reporting"
-        default n
-        help
-            Accept the private bug.report command over authenticated remote
-            control. Do not advertise it in generic node.register commands.
-            The report can contain restricted support PII from the bounded
-            current-boot application log, but never credentials,
-            keys, signed URL queries, or arbitrary response bodies.
-            The dedicated support path forwards the opaque JSON through the
-            configured report endpoint as a private attachment
-            and suppresses the payload from user-visible chat. Supported
-            profiles enable this explicitly; the Kconfig fallback remains off
-            for custom builds that bypass the supported sdkconfig defaults.
-
     config HOMEHUB_TUNNEL
         bool "Enable the home-network tunnel and network discovery"
         default y

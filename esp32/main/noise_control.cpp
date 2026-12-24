@@ -523,12 +523,11 @@ static bool upgrade_status_readable(const char *hdr, size_t have) {
 }
 
 // The two upgrade failure paths. Neither puts response bytes in the log beyond
-// the 3-digit status: logs are captured into bug reports now, and the headers
-// can carry tokens or edge internals. The status alone still separates "the
-// backend said no" from "that wasn't HTTP".
+// the 3-digit status: the headers can carry tokens or edge internals. The
+// status alone still separates "the backend said no" from "that wasn't HTTP".
 //
 // Each message is spelled out in full rather than composed from a shared
-// format — tests/test_link_diagnostic_log.py greps this file for the exact
+// format — tests/test_link_noise_session.py greps this file for the exact
 // strings, and a "%s: ..." prefix would hide them from that check.
 static void log_upgrade_rejected(const char *hdr, size_t have) {
     if (upgrade_status_readable(hdr, have)) {
