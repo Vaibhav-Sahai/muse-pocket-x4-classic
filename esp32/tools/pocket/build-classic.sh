@@ -21,4 +21,4 @@ fi
 cd "$pocket_root/esp32"
 idf.py -B build-xteink-classic-s3 -D SDKCONFIG=build-xteink-classic-s3/sdkconfig \
     -D IDF_TARGET=esp32s3 -D PROJECT_VER=0.1.3-pocket \
-    -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;devices/sdkconfig.xteink-x4-classic' build
+    -D SDKCONFIG_DEFAULTS=sdkconfig.defaults build
