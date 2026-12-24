@@ -86,7 +86,7 @@ void show_quote() { // local, offline: cute/ironic reading quote as caption
 }
 
 void show_older_caption() { // cycle newest -> older -> newest ...
-    int count;
+    int count, age = 0;
     {
         Locked hold;
         count = caption_history.count;
@@ -94,6 +94,7 @@ void show_older_caption() { // cycle newest -> older -> newest ...
             active_app = POCKET_APP_HISTORY;
             force_full = true;
             history_age = (history_age + 1) % count;
+            age = history_age;
             snprintf(status, sizeof(status), "%s",
                      pocket_caption_history_get(&caption_history, history_age));
             last_status_us = esp_timer_get_time();
@@ -104,10 +105,10 @@ void show_older_caption() { // cycle newest -> older -> newest ...
         return;
     }
     char msg[48];
-    if (history_age == 0) {
+    if (age == 0) {
         snprintf(msg, sizeof(msg), "Latest caption");
     } else {
-        snprintf(msg, sizeof(msg), "Caption %d of %d (older)", history_age + 1, count);
+        snprintf(msg, sizeof(msg), "Caption %d of %d (older)", age + 1, count);
     }
     show_toast(msg);
 }

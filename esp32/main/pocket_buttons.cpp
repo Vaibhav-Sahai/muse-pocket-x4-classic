@@ -38,7 +38,8 @@ void on_bottom_tap(bool in_menu, int button) {
         } else if (button == BUTTON_BOTTOM_LEFT) {
             update([&] { selected_app = pocket_app_nav(selected_app, -1); });
         } else if (button == BUTTON_CONFIRM) {
-            launch_app(pocket_apps[selected_app].id);
+            int app = locked([&] { return selected_app; });
+            launch_app(pocket_apps[app].id);
         } else if (button == BUTTON_BACK) {
             exit_to_main();
         }
@@ -227,18 +228,18 @@ void input_task(void *) {
             if (pomodoro_ready) {
                 int done;
                 int mins;
-                bool in_pomo;
+                bool in_pomo, focus_done;
                 {
                     Locked hold;
                     done = pocket_pomodoro_tick(&pomodoro, now / 1000);
                     mins = pocket_pomodoro_display_minutes(&pomodoro, now / 1000);
                     in_pomo = current_view == VIEW_POMO;
+                    focus_done = pomodoro.resume_phase == POCKET_POMO_FOCUS;
                 }
                 if (done) {
                     locked([&] { force_full = true; });
-                    show_toast(pomodoro.resume_phase == POCKET_POMO_FOCUS
-                                   ? "Focus done! Confirm: break"
-                                   : "Break done! Confirm: reset");
+                    show_toast(focus_done ? "Focus done! Confirm: break"
+                                          : "Break done! Confirm: reset");
                 } else if (in_pomo && mins != pomodoro_shown_minutes) {
                     pomodoro_shown_minutes = mins;
                     notify();
@@ -246,19 +247,31 @@ void input_task(void *) {
             }
             // Wave animation: alternate the overlay tilt every 350ms
             // for ~2.1s (6 frames), then one clean redraw.
-            if (wave_until_us && now < wave_until_us && now - wave_phase_us >= WAVE_STEP_US) {
-                update([&] {
+            bool wave_changed = locked([&] {
+                if (wave_until_us && now < wave_until_us && now - wave_phase_us >= WAVE_STEP_US) {
                     wave_phase ^= 1;
                     wave_phase_us = now;
-                });
-            } else if (wave_until_us && now >= wave_until_us) {
-                update([&] {
+                    return true;
+                }
+                if (wave_until_us && now >= wave_until_us) {
                     wave_until_us = 0;
                     force_full = true;
-                });
+                    return true;
+                }
+                return false;
+            });
+            if (wave_changed) {
+                notify();
             }
-            if (toast[0] && now >= toast_until_us) {
-                update([&] { toast[0] = 0; });
+            bool toast_ended = locked([&] {
+                if (toast[0] && now >= toast_until_us) {
+                    toast[0] = 0;
+                    return true;
+                }
+                return false;
+            });
+            if (toast_ended) {
+                notify();
             }
         }
         if (now - last_battery >= BATTERY_POLL_US || !last_battery) {
