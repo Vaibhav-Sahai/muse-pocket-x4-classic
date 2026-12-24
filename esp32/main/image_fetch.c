@@ -91,13 +91,6 @@ typedef struct {
     uint16_t mcu[JPEG_MCU_PIXELS];
 } fetch_t;
 
-// Boards with the full UI also take IMAGE_FETCH_CENTRE, which centres a JPEG down the
-// screen and starts raw data at the top. The display backends don't.
-#define CENTRED(f) false
-#define MIN_ROW    0
-// The row raw data starts at, and the top of the space a JPEG must fit.
-#define TOP_ROW(f) (CENTRED(f) ? 0 : (f)->row)
-
 static atomic_bool s_busy;
 
 // Byte-addressable internal RAM. MALLOC_CAP_INTERNAL alone also counts
@@ -166,7 +159,7 @@ static const char *draw_raw(fetch_t *f, int *rows_drawn) {
     uint8_t *buf = malloc(RAW_ROWS * row_bytes);
     if (!buf) return "out of memory";
     const char *err = NULL;
-    int y = TOP_ROW(f);
+    int y = f->row;
     for (;;) {
         int n = fetch_read(f, buf, RAW_ROWS * row_bytes);
         if (n < 0) {
@@ -190,7 +183,7 @@ static const char *draw_raw(fetch_t *f, int *rows_drawn) {
         if (rows < RAW_ROWS) break;
     }
     free(buf);
-    *rows_drawn = y - TOP_ROW(f);
+    *rows_drawn = y - f->row;
     return err;
 }
 
@@ -234,7 +227,7 @@ static const char *draw_jpeg(fetch_t *f, int *out_w, int *out_h, int *out_scale)
     JRESULT rc = jd_prepare(&jd, jpeg_in, pool, JPEG_POOL_BYTES, f);
     if (rc == JDR_OK) {
         // Shrink by the smallest power of two that fits below `row`.
-        int avail = f->height - TOP_ROW(f);
+        int avail = f->height - f->row;
         uint8_t scale = 0;
         while (scale < 3 && ((int)(jd.width >> scale) > f->width
                              || (int)(jd.height >> scale) > avail)) {
@@ -248,7 +241,7 @@ static const char *draw_jpeg(fetch_t *f, int *out_w, int *out_h, int *out_scale)
             err = "JPEG is too large even at 1/8 scale";
         } else {
             f->x0 = (f->width - w) / 2;
-            f->y0 = CENTRED(f) ? (f->height - h) / 2 : f->row;
+            f->y0 = f->row;
             rc = jd_decomp(&jd, jpeg_out, scale);
         }
     }
@@ -399,7 +392,7 @@ bool image_fetch_start(const char *url, int row, image_fetch_done_cb done,
         *message = "url must be http:// or https://";
         return false;
     }
-    if (row < MIN_ROW || row >= height) {
+    if (row < 0 || row >= height) {
         *code = "invalid_params";
         *message = "row is off the screen";
         return false;

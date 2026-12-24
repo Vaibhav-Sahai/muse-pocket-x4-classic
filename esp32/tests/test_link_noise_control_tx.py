@@ -51,8 +51,8 @@ class LinkNoiseControlTxTest(unittest.TestCase):
             (out / "control_tx_turn.inc").write_text(control[start:end])
             # The sender, with the DMA headroom checks that gate it.
             start = control.index("static bool flush_outbound(")
-            end = control.index("// ---- Extra daemon requests", start)
-            constants = "#define SMALL_CONTROL_SESSION 0\n" + "\n".join(line for line in control.splitlines()
+            end = control.index("// ---- Agent identity", start)
+            constants = "\n".join(line for line in control.splitlines()
                                   if line.startswith(("#define CTRL_STREAM_ID",
                                                       "#define CTRL_BODY_CHUNK_MAX",
                                                       "#define OUT_SVC_SCRATCH",

@@ -54,7 +54,6 @@
 #include "button.h"
 #include "ota.h"
 #include "link_pairing.h"
-#define WIFI_WITHOUT_PAIRING 0
 
 static const char *TAG = "link.app";
 static const char *HEARTBEAT_TAG = "link.heartbeat";
@@ -2091,9 +2090,7 @@ void app_run(void) {
         if (!setup_complete && provisioned && have_wifi) {
             // Legacy pair from firmware predating the setup_complete marker.
             setup_complete = config_mark_setup_complete();
-        } else if (!setup_complete && (provisioned || (have_wifi && !WIFI_WITHOUT_PAIRING))) {
-            // Muse joins Wi-Fi from its own settings before (or without)
-            // pairing, so Wi-Fi alone isn't a half-written pair there.
+        } else if (!setup_complete && (provisioned || have_wifi)) {
             // Half-written pair (only one of Wi-Fi creds / tokens, no marker):
             // clear it so we boot clean instead of auto-reconnecting half-paired.
             ESP_LOGW(TAG, "partial setup at boot (wifi=%d token=%d); clearing for clean pair",
@@ -2101,15 +2098,6 @@ void app_run(void) {
             if (!config_clear_setup()) {
                 ESP_LOGE(TAG, "partial setup deletion could not be verified");
             }
-        } else if (setup_complete && !have_wifi && WIFI_WITHOUT_PAIRING) {
-            // Muse can forget the network after pairing. With no Wi-Fi and
-            // pairing refused once setup is done, the device would be stuck,
-            // so start over and let the app pair it again.
-            ESP_LOGW(TAG, "setup done but no saved wifi; clearing for a fresh pair");
-            if (!config_clear_setup()) {
-                ESP_LOGE(TAG, "setup deletion could not be verified");
-            }
-            setup_complete = false;
         }
     }
 
