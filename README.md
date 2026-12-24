@@ -118,8 +118,8 @@ No personal tools or secret-manager integration are required.
 
 Source is under [Apache-2.0](LICENSE), except the dependencies listed in
 [NOTICE](NOTICE). Display drivers come from
-[FreeInk](https://github.com/Free-Ink/freeink-sdk) under MIT; the font and MP3
-decoder retain their original licenses. The SDK's license-excluded Jollybot art
+[FreeInk](https://github.com/Free-Ink/freeink-sdk) under MIT; the font keeps its
+original license. The SDK's license-excluded Jollybot art
 is not included; the default display icon is original Apache-2.0 source.
 
 Muse pairing also requires accepting the

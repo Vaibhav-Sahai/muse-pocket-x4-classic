@@ -32,7 +32,5 @@ this reader.** It would overwrite the bootloader and partition table. Keep the
 pinned CrossPoint 2.0.0 x4c image in the other slot, and leave remote Muse OTA disabled.
 
 Read [build](../docs/build.md), [install/recovery](../docs/install.md) and
-[commands](../docs/usage.md) as needed. The retained SDK tools for other boards
-are upstream reference material; they are not Pocket flashing instructions.
-Preserve third-party licenses. The public placeholder art is original source;
+[commands](../docs/usage.md) as needed. Preserve third-party licenses. The public placeholder art is original source;
 SDK Jollybot assets and generated user characters are not included.
