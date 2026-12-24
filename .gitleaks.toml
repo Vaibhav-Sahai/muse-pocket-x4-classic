@@ -11,7 +11,7 @@ paths = ['^esp32/dev_signing_key\.pem$']
 description = "RFC WebSocket sample nonce in inherited upgrade request templates"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['^esp32/main/noise_upgrade\.h$', '^esp32/components/muse/muse_chat_session\.cpp$']
+paths = ['^esp32/main/noise_upgrade\.h$']
 regexTarget = "match"
 regexes = ['Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==']
 

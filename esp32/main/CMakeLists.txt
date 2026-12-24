@@ -38,6 +38,9 @@ set(GADGET_SRCS
     "pairing_signer_policy.c"
     "pairing_transcript.c"
     "factory_test.c"
+    "pocket_status.cpp"
+    "pocket_recovery.c"
+    "pocket_token.c"
 )
 
 set(GADGET_REQUIRES
@@ -57,49 +60,11 @@ set(GADGET_REQUIRES
     driver
     esp_driver_gpio
     esp_driver_i2c
-    esp_driver_ledc
     esp_driver_spi
-    esp_driver_uart
-    esp_lcd
     lwip
     mbedtls
     efuse
-    muse
-    # The voice board's. Requirements are resolved before the configuration
-    # is loaded, so this is unconditional; unused code is not linked.
-    esp_driver_i2s
-    esp_driver_pcnt
 )
-
-# E-paper has its own status screen in place of led_status.c.
-if(CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC)
-    list(APPEND GADGET_SRCS "pocket_status.cpp" "pocket_recovery.c" "pocket_token.c")
-elseif(CONFIG_HOMEHUB_LED_BACKEND_RETERMINAL_UC8179)
-    list(APPEND GADGET_SRCS "epaper_status.c")
-else()
-    list(APPEND GADGET_SRCS "led_status.c")
-endif()
-
-if(CONFIG_MUSE_ENABLED)
-    list(APPEND GADGET_SRCS "muse_glue.c")
-endif()
-
-if(CONFIG_HOMEHUB_LED_BACKEND_DEVKIT_GPIO27 OR CONFIG_HOMEHUB_LED_BACKEND_VOICE_RING)
-    list(APPEND GADGET_REQUIRES led_strip)
-endif()
-
-if(CONFIG_HOMEHUB_SENSECAP_SENSORS)
-    list(APPEND GADGET_SRCS "sensecap_sensors.c")
-endif()
-
-if(CONFIG_HOMEHUB_VOICE)
-    list(APPEND GADGET_SRCS
-        "voice.c"
-        "voice_board.c"
-        "voice_muse_chat.c"
-        "voice_player.c"
-    )
-endif()
 
 idf_component_register(
     SRCS ${GADGET_SRCS}

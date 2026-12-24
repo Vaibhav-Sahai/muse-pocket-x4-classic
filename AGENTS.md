@@ -2,9 +2,9 @@
 
 Muse Pocket is firmware for the **Xteink X4 Classic (ESP32-S3)**. Its
 e-paper screen shows the user's paired Muse, a character image and a short
-activity caption. This repository retains SDK components and tools for other
-boards, but the only supported product here is the X4 Classic. Use the Pocket
-build and SD-update route; never install this image on another reader.
+activity caption. The Muse Gadget SDK's code for other boards has been removed;
+the only supported product here is the X4 Classic. Use the Pocket build and
+SD-update route; never install this image on another reader.
 
 Read [README.md](README.md), then the guide relevant to the task:
 
@@ -31,8 +31,8 @@ Read [README.md](README.md), then the guide relevant to the task:
 ## Boundaries that matter
 
 - Build with **ESP-IDF 6.0.1**, target **esp32s3**, and the X4 Classic
-  overlay, which `esp32/tools/pocket/build-classic.sh` selects. The SDK's default board is different. Other upstream board helpers are not
-  the Pocket installation path.
+  overlay, which `esp32/tools/pocket/build-classic.sh` selects. A plain
+  `idf.py build` without that overlay is not a supported build.
 - Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
   addresses into source, docs, logs or command arguments. Let the user enter
   their own SDK token through the packager's hidden prompt or trusted stdin.

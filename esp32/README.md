@@ -37,7 +37,7 @@ Install only that private application image through CrossPoint 2.0.0 x4c's SD-ca
 firmware updater. **Do not use `idf.py flash` on this reader.** Keep the reader's
 bootloader, partition table and CrossPoint recovery slot intact.
 
-The original SDK supports other boards and contains tools for them; Muse Pocket
-qualifies the X4 Classic path only. For upstream SDK documentation, see
+The original SDK supports other boards; this repository keeps only the X4
+Classic path. For upstream SDK documentation, see
 [facebookincubator/muse-gadget-sdk](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/esp32).
 For coding agents, read [AGENTS.md](AGENTS.md).
