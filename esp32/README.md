@@ -34,8 +34,11 @@ uncredentialed application image, and never flashes a reader. A separate
 private-packaging step adds your own Muse SDK token using a hidden prompt.
 
 Install only that private application image through CrossPoint 2.0.0 x4c's SD-card
-firmware updater. **Do not use `idf.py flash` on this reader.** Keep the reader's
-bootloader, partition table and CrossPoint recovery slot intact.
+firmware updater. **Never use `idf.py flash`, a merged image or
+full-flash arguments on this reader.** Use CrossPoint's app-only SD updater.
+Leave the bootloader, partition table, eFuses, stock calibration and pairing
+storage alone.
+Keep the exact pinned CrossPoint image (2.0.0 x4c) in the other firmware slot.
 
 The original SDK supports other boards; this repository keeps only the X4
 Classic path. For upstream SDK documentation, see

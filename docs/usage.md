@@ -177,8 +177,11 @@ must execute the display commands and decide when its activity has changed.
   weaken the pinned-image check to make the warning disappear.
 - **Screen is blank or stuck:** the driver stops after an inconclusive panel
   probe or a busy timeout. Try the held-Right startup recovery path. Do not
-  blindly flash a different model's pin map or partition table.
+  flash a different model's pin map or partition table. Leave the bootloader,
+  partition table, eFuses, stock calibration and pairing storage alone.
 
 For a bug report, include your panel variant if known, source version, what
-you pressed and a photo of the screen. Review logs before sharing. Never attach
-a private `.bin`, SDK token, device token, Wi-Fi password or generated `sdkconfig`.
+you pressed and a photo of the screen. Do not share raw device
+logs: paste only the lines that matter, after checking them for credentials and
+network details ([the full rule](../CONTRIBUTING.md#before-opening-an-issue-or-pull-request)).
+Never attach a private `.bin`, SDK token, device token, Wi-Fi password or generated `sdkconfig`.

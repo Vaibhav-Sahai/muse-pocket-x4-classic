@@ -32,6 +32,8 @@ a reserved empty token field and cannot pair until you package a private copy.
 Do not put the token into source, `sdkconfig`, shell arguments or a commit.
 
 The build helper selects the X4 Classic settings and a separate build directory.
+A plain `idf.py build` is not a supported build: it skips the helper's ESP-IDF
+version check, firmware version number and separate build directory.
 It does **not** flash the device. A new checkout fetches its managed
 dependencies during the first build, so that step needs Internet access.
 
@@ -58,8 +60,10 @@ No particular password manager is required.
 
 The output's size and SHA256 identify the exact file to transfer. Save those
 values locally. The private file **contains your SDK token**; `.gitignore` is a
-convenience, not permission to upload it. Do not publish it or firmware logs
-without reviewing them for credentials and network information.
+convenience, not permission to upload it. Never publish it.
+Do not share raw device logs either: paste only the lines that matter, after
+checking them for credentials and network details
+([the full rule](../CONTRIBUTING.md#before-opening-an-issue-or-pull-request)).
 
 If the output already exists, use a new filename. Keep a known working private
 image locally if you want to reinstall after returning to CrossPoint.
@@ -88,4 +92,6 @@ Now follow [installation](install.md).
 - **Private terminal unavailable:** use a trusted pipe with `--token-stdin`.
 
 Never run the generated `idf.py flash` instructions for this reader. They write
-the bootloader and partition table. Muse Pocket uses the app-only SD update.
+the bootloader and partition table. Never use a merged image or full-flash
+arguments either. Leave the bootloader, partition table, eFuses, stock
+calibration and pairing storage alone. Muse Pocket uses the app-only SD update.
