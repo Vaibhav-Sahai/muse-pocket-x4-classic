@@ -36,6 +36,33 @@ constexpr int W = 480, H = 800, AVATAR = 480, AVATAR_Y = 104;
 constexpr size_t FRAME = 800 * 480 / 8;
 constexpr uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 const char *TAG = "link.pocket.ui";
+
+// Buttons, by GPIO number. A pressed button reads LOW. The side Left button
+// (GPIO0) is not here: it belongs to the SDK's setup code in button.c.
+constexpr int BUTTON_SIDE_RIGHT = 7;
+constexpr int BUTTON_POWER = 3;
+constexpr int BUTTON_BOTTOM_LEFT = 5;
+constexpr int BUTTON_BOTTOM_RIGHT = 2;
+constexpr int BUTTON_CONFIRM = 8;
+constexpr int BUTTON_BACK = 9;
+
+constexpr int PIN_SD_POWER = 6; // active low: HIGH switches the SD card off
+
+// Battery gauge on the shared I2C bus.
+constexpr int GAUGE_I2C_ADDRESS = 0x63;
+constexpr uint8_t GAUGE_REG_PERCENT = 0x04;
+
+// Durations in microseconds, the unit of esp_timer_get_time().
+constexpr int64_t SECOND_US = 1000000;
+constexpr int64_t MINUTE_US = 60 * SECOND_US;
+constexpr int64_t TAP_MIN_US = 50000;                // anything shorter is contact bounce
+constexpr int64_t HOLD_US = 3 * SECOND_US;           // press this long for a "hold" action
+constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a footer message stays up
+constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
+constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
+constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
+constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw
+
 freeink::EpdBus bus;
 freeink::PanelDriver *panel;
 SemaphoreHandle_t lock_, image_done;
@@ -118,7 +145,7 @@ uint32_t request_frame() {
 }
 
 bool await_frame(uint32_t ticket) {
-    int64_t deadline = esp_timer_get_time() + 20000000;
+    int64_t deadline = esp_timer_get_time() + FRAME_TIMEOUT_US;
     while (esp_timer_get_time() < deadline) {
         xSemaphoreTake(lock_, portMAX_DELAY);
         bool done = finished_frame >= ticket;
@@ -180,8 +207,8 @@ void peripherals_init() {
     i2c_device_config_t dev = {};
     dev.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     dev.scl_speed_hz = 100000;
-    dev.device_address = 0x63;
-    if (i2c_master_probe(i2c_bus, 0x63, 50) == ESP_OK) {
+    dev.device_address = GAUGE_I2C_ADDRESS;
+    if (i2c_master_probe(i2c_bus, GAUGE_I2C_ADDRESS, 50) == ESP_OK) {
         i2c_master_bus_add_device(i2c_bus, &dev, &gauge);
     }
 }
@@ -390,7 +417,7 @@ void compose() {
         snprintf(line, sizeof(line), "Muse: %s", title);
         text(line, 48, 414, 2);
         if (caption_updated_us > 0) {
-            int64_t mins = (esp_timer_get_time() - caption_updated_us) / 60000000;
+            int64_t mins = (esp_timer_get_time() - caption_updated_us) / MINUTE_US;
             if (mins < 1) {
                 snprintf(line, sizeof(line), "Caption: just now");
             } else if (mins < 60) {
@@ -530,9 +557,9 @@ void render_task(void *) {
         immediate = immediate || classic_view != VIEW_MAIN || active_app >= 0 ||
                     now < wave_until_us; // wave frames bypass caption cadence
         if (!immediate && last_status_us > last_draw_us &&
-            now - last_draw_us < cadence * 1000000LL) {
+            now - last_draw_us < cadence * SECOND_US) {
             wait = pdMS_TO_TICKS(
-                std::max<int64_t>(1, (cadence * 1000000LL - (now - last_draw_us)) / 1000));
+                std::max<int64_t>(1, (cadence * SECOND_US - (now - last_draw_us)) / 1000));
             xSemaphoreGive(lock_);
             continue;
         }
@@ -561,8 +588,8 @@ void render_task(void *) {
             }
             // GPIO6 is the SD card's active-low power enable: HIGH powers it
             // down. GPIO2/GPIO5 are buttons on this board; never drive them.
-            pinMode(6, OUTPUT);
-            digitalWrite(6, HIGH);
+            pinMode(PIN_SD_POWER, OUTPUT);
+            digitalWrite(PIN_SD_POWER, HIGH);
         }
         xSemaphoreTake(lock_, portMAX_DELAY);
         finished_frame = ticket;
@@ -584,10 +611,10 @@ void sleep_now() {
         return;
     }
     gpio_hold_en(GPIO_NUM_10); // EPD RST on Classic (GPIO14 is EPD DC)
-    gpio_hold_en(GPIO_NUM_1);
+    gpio_hold_en(GPIO_NUM_1);  // peripheral power latch
     gpio_deep_sleep_hold_en();
-    esp_sleep_enable_ext1_wakeup_io(1ULL << 3, ESP_EXT1_WAKEUP_ANY_LOW);
-    while (digitalRead(3) == LOW) {
+    esp_sleep_enable_ext1_wakeup_io(1ULL << BUTTON_POWER, ESP_EXT1_WAKEUP_ANY_LOW);
+    while (digitalRead(BUTTON_POWER) == LOW) {
         delay(30);
     }
     esp_deep_sleep_start();
@@ -618,14 +645,14 @@ void activate() {
         snprintf(toast, sizeof(toast), "%s",
                  recovery ? "Hold POWER to return to CrossPoint"
                           : "CrossPoint not verified - cannot return");
-        toast_until_us = esp_timer_get_time() + 4000000;
+        toast_until_us = esp_timer_get_time() + TOAST_US;
         break;
     case ROW_BACK:
         menu = false;
         force_full = true;
         if (pending_wave && !sleeping) {
             pending_wave = false;
-            wave_until_us = esp_timer_get_time() + 2100000;
+            wave_until_us = esp_timer_get_time() + WAVE_US;
             wave_phase = 0;
             wave_phase_us = esp_timer_get_time();
         }
@@ -641,16 +668,16 @@ void activate() {
 void classic_toast(const char *msg) {
     xSemaphoreTake(lock_, portMAX_DELAY);
     snprintf(toast, sizeof(toast), "%s", msg);
-    toast_until_us = esp_timer_get_time() + 4000000;
+    toast_until_us = esp_timer_get_time() + TOAST_US;
     xSemaphoreGive(lock_);
     notify();
 }
 
-void classic_ask_muse(int kind) { // 1 status, 2 status+character, 3 weather, 4 brief
+void classic_ask_muse(int kind) { // one of POCKET_ASK_STATUS ... POCKET_ASK_BRIEF
     int result = pocket_request_caption(kind);
-    classic_toast(result == 0   ? "Asking Muse..."
-                  : result == 1 ? "Not connected to Muse yet"
-                                : "Already asked - give it a moment");
+    classic_toast(result == POCKET_ASK_QUEUED          ? "Asking Muse..."
+                  : result == POCKET_ASK_NOT_CONNECTED ? "Not connected to Muse yet"
+                                                       : "Already asked - give it a moment");
 }
 
 void classic_quote() { // local, offline: cute/ironic reading quote as caption
@@ -698,7 +725,7 @@ void classic_info_toast() { // battery, connection, caption freshness
     char msg[64];
     char age[24] = "";
     if (updated > 0) {
-        int64_t mins = (esp_timer_get_time() - updated) / 60000000;
+        int64_t mins = (esp_timer_get_time() - updated) / MINUTE_US;
         if (mins < 1) {
             snprintf(age, sizeof(age), " - caption just now");
         } else if (mins < 60) {
@@ -735,7 +762,7 @@ void classic_exit_to_main() {
     force_full = true;
     if (pending_wave && !sleeping) {
         pending_wave = false;
-        wave_until_us = esp_timer_get_time() + 2100000;
+        wave_until_us = esp_timer_get_time() + WAVE_US;
         wave_phase = 0;
         wave_phase_us = esp_timer_get_time();
     }
@@ -747,7 +774,7 @@ void classic_launch_app(pocket_app_id_t id) {
     switch (id) {
     case POCKET_APP_STATUS:
         classic_show_app(id);
-        classic_ask_muse(1);
+        classic_ask_muse(POCKET_ASK_STATUS);
         break;
     case POCKET_APP_QUOTES:
         classic_show_app(id);
@@ -756,11 +783,11 @@ void classic_launch_app(pocket_app_id_t id) {
         break;
     case POCKET_APP_WEATHER:
         classic_show_app(id);
-        classic_ask_muse(3);
+        classic_ask_muse(POCKET_ASK_WEATHER);
         break;
     case POCKET_APP_BRIEF:
         classic_show_app(id);
-        classic_ask_muse(4);
+        classic_ask_muse(POCKET_ASK_BRIEF);
         break;
     case POCKET_APP_HISTORY:
         classic_show_app(id);
@@ -798,21 +825,22 @@ void classic_launch_app(pocket_app_id_t id) {
     }
 }
 
-void classic_bottom(bool in_menu, int key) { // key: 5,2,8,9 tap (holds handled by caller)
+// A tap on one of the four bottom buttons. Holds are handled by the caller.
+void classic_bottom(bool in_menu, int key) {
     if (in_menu) {
-        if (key == 2) {
+        if (key == BUTTON_BOTTOM_RIGHT) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             selected = (selected + 1) % MENU_ROWS;
             xSemaphoreGive(lock_);
             notify();
-        } else if (key == 5) {
+        } else if (key == BUTTON_BOTTOM_LEFT) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             selected = (selected + MENU_ROWS - 1) % MENU_ROWS;
             xSemaphoreGive(lock_);
             notify();
-        } else if (key == 8) {
+        } else if (key == BUTTON_CONFIRM) {
             activate();
-        } else if (key == 9) {
+        } else if (key == BUTTON_BACK) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             menu = false;
             xSemaphoreGive(lock_);
@@ -824,33 +852,33 @@ void classic_bottom(bool in_menu, int key) { // key: 5,2,8,9 tap (holds handled 
     classic_view_t view = classic_view;
     xSemaphoreGive(lock_);
     if (view == VIEW_APPS) {
-        if (key == 2) {
+        if (key == BUTTON_BOTTOM_RIGHT) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             selected_app = pocket_app_nav(selected_app, +1);
             xSemaphoreGive(lock_);
             notify();
-        } else if (key == 5) {
+        } else if (key == BUTTON_BOTTOM_LEFT) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             selected_app = pocket_app_nav(selected_app, -1);
             xSemaphoreGive(lock_);
             notify();
-        } else if (key == 8) {
+        } else if (key == BUTTON_CONFIRM) {
             classic_launch_app(pocket_apps[selected_app].id);
-        } else if (key == 9) {
+        } else if (key == BUTTON_BACK) {
             classic_exit_to_main();
         }
     } else if (view == VIEW_INFO) {
-        if (key == 9) {
+        if (key == BUTTON_BACK) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             classic_view = VIEW_APPS;
             xSemaphoreGive(lock_);
             notify();
-        } else if (key == 8) {
+        } else if (key == BUTTON_CONFIRM) {
             classic_launch_app(POCKET_APP_STATUS);
-        } else if (key == 2) {
+        } else if (key == BUTTON_BOTTOM_RIGHT) {
             classic_show_app(POCKET_APP_QUOTES);
             classic_quote();
-        } else if (key == 5) {
+        } else if (key == BUTTON_BOTTOM_LEFT) {
             classic_show_app(POCKET_APP_HISTORY);
             classic_caption_history();
         }
@@ -858,18 +886,18 @@ void classic_bottom(bool in_menu, int key) { // key: 5,2,8,9 tap (holds handled 
         int64_t now_ms = esp_timer_get_time() / 1000;
         const char *feedback = nullptr;
         xSemaphoreTake(lock_, portMAX_DELAY);
-        if (key == 8) {
+        if (key == BUTTON_CONFIRM) {
             pocket_pomodoro_confirm(&pomodoro, now_ms);
-        } else if (key == 5) {
+        } else if (key == BUTTON_BOTTOM_LEFT) {
             pocket_pomodoro_reset(&pomodoro);
             feedback = "Timer reset";
-        } else if (key == 2) {
+        } else if (key == BUTTON_BOTTOM_RIGHT) {
             if (pomodoro.phase == POCKET_POMO_IDLE) {
                 pocket_pomodoro_adjust(&pomodoro);
             } else {
                 feedback = "Focus length: set while Ready";
             }
-        } else if (key == 9) {
+        } else if (key == BUTTON_BACK) {
             classic_view = VIEW_APPS;
         }
         pomodoro_shown_minutes = -1;
@@ -879,18 +907,18 @@ void classic_bottom(bool in_menu, int key) { // key: 5,2,8,9 tap (holds handled 
             classic_toast(feedback);
         }
     } else { // main screen
-        if (key == 2) {
+        if (key == BUTTON_BOTTOM_RIGHT) {
             classic_quote();
-        } else if (key == 5) {
+        } else if (key == BUTTON_BOTTOM_LEFT) {
             classic_caption_history();
-        } else if (key == 8) { // Confirm opens the mini-app launcher
+        } else if (key == BUTTON_CONFIRM) { // Confirm opens the mini-app launcher
             xSemaphoreTake(lock_, portMAX_DELAY);
             classic_view = VIEW_APPS;
             active_app = -1;
             force_full = true;
             xSemaphoreGive(lock_);
             notify();
-        } else if (key == 9) {
+        } else if (key == BUTTON_BACK) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             bool in_app = active_app >= 0;
             xSemaphoreGive(lock_);
@@ -912,11 +940,12 @@ void input_task(void *) {
     int64_t right_down = 0, power_down = 0, last_battery = 0;
     for (;;) {
         int64_t now = esp_timer_get_time();
-        bool right = digitalRead(7) == LOW, power = digitalRead(3) == LOW;
+        bool right = digitalRead(BUTTON_SIDE_RIGHT) == LOW,
+             power = digitalRead(BUTTON_POWER) == LOW;
         if (right && !was_right) {
             right_down = now;
         }
-        if (!right && was_right && now - right_down >= 50000) {
+        if (!right && was_right && now - right_down >= TAP_MIN_US) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             if (menu) {
                 selected = (selected + 1) % MENU_ROWS;
@@ -936,7 +965,7 @@ void input_task(void *) {
             power_down = now;
             fired = false;
         }
-        if (power && !fired && now - power_down >= 3000000) {
+        if (power && !fired && now - power_down >= HOLD_US) {
             fired = true;
             xSemaphoreTake(lock_, portMAX_DELAY);
             bool restore = menu && selected == ROW_RECOVERY && recovery;
@@ -947,7 +976,7 @@ void input_task(void *) {
                 sleep_now();
             }
         }
-        if (!power && was_power && !fired && now - power_down >= 50000) {
+        if (!power && was_power && !fired && now - power_down >= TAP_MIN_US) {
             xSemaphoreTake(lock_, portMAX_DELAY);
             bool in_menu = menu;
             xSemaphoreGive(lock_);
@@ -961,9 +990,9 @@ void input_task(void *) {
                 if (view == VIEW_APPS) {
                     classic_launch_app(pocket_apps[app].id);
                 } else if (view == VIEW_POMO) {
-                    classic_bottom(false, 8);
+                    classic_bottom(false, BUTTON_CONFIRM);
                 } else if (view == VIEW_INFO) {
-                    classic_bottom(false, 8);
+                    classic_bottom(false, BUTTON_CONFIRM);
                 } else {
                     xSemaphoreTake(lock_, portMAX_DELAY);
                     force_full = true;
@@ -974,7 +1003,8 @@ void input_task(void *) {
             }
         }
         {
-            static const int keys[4] = {5, 2, 8, 9};
+            static const int keys[4] = {BUTTON_BOTTOM_LEFT, BUTTON_BOTTOM_RIGHT, BUTTON_CONFIRM,
+                                        BUTTON_BACK};
             static bool was_key[4] = {};
             static int64_t key_down[4] = {};
             static bool hold_fired[4] = {};
@@ -986,7 +1016,8 @@ void input_task(void *) {
                 }
                 // Hold Back 3s on the main screen: return to CrossPoint, with
                 // the same verified-recovery requirement as the settings row.
-                if (keys[k] == 9 && down && !hold_fired[k] && now - key_down[k] >= 3000000) {
+                if (keys[k] == BUTTON_BACK && down && !hold_fired[k] &&
+                    now - key_down[k] >= HOLD_US) {
                     hold_fired[k] = true;
                     xSemaphoreTake(lock_, portMAX_DELAY);
                     bool restore = !menu && classic_view == VIEW_MAIN && active_app < 0 && recovery;
@@ -1008,18 +1039,19 @@ void input_task(void *) {
                     }
                 }
                 // Hold Confirm 3s on the main screen: status + character redraw.
-                if (keys[k] == 8 && down && !hold_fired[k] && now - key_down[k] >= 3000000) {
+                if (keys[k] == BUTTON_CONFIRM && down && !hold_fired[k] &&
+                    now - key_down[k] >= HOLD_US) {
                     hold_fired[k] = true;
                     xSemaphoreTake(lock_, portMAX_DELAY);
                     bool main_view = !menu && classic_view == VIEW_MAIN && active_app < 0;
                     xSemaphoreGive(lock_);
                     if (main_view) {
-                        classic_ask_muse(2);
+                        classic_ask_muse(POCKET_ASK_STATUS_AND_CHARACTER);
                     } else {
                         classic_toast("Hold CONFIRM: status, on main screen");
                     }
                 }
-                if (!down && was_key[k] && now - key_down[k] >= 50000 && !hold_fired[k]) {
+                if (!down && was_key[k] && now - key_down[k] >= TAP_MIN_US && !hold_fired[k]) {
                     xSemaphoreTake(lock_, portMAX_DELAY);
                     bool in_menu = menu;
                     xSemaphoreGive(lock_);
@@ -1048,7 +1080,7 @@ void input_task(void *) {
             }
             // Wave animation: alternate the overlay tilt every 350ms
             // for ~2.1s (6 frames), then one clean redraw.
-            if (wave_until_us && now < wave_until_us && now - wave_phase_us >= 350000) {
+            if (wave_until_us && now < wave_until_us && now - wave_phase_us >= WAVE_STEP_US) {
                 xSemaphoreTake(lock_, portMAX_DELAY);
                 wave_phase ^= 1;
                 wave_phase_us = now;
@@ -1068,9 +1100,9 @@ void input_task(void *) {
                 notify();
             }
         }
-        if (now - last_battery >= 60000000 || !last_battery) {
+        if (now - last_battery >= BATTERY_POLL_US || !last_battery) {
             uint8_t soc = 0;
-            if (i2c_read(gauge, 0x04, &soc, 1) && soc <= 100) {
+            if (i2c_read(gauge, GAUGE_REG_PERCENT, &soc, 1) && soc <= 100) {
                 xSemaphoreTake(lock_, portMAX_DELAY);
                 battery = soc;
                 xSemaphoreGive(lock_);
@@ -1127,12 +1159,12 @@ extern "C" bool led_status_init(void) {
     load_settings();
     peripherals_init();
     recovery = pocket_recovery_available();
-    pinMode(7, INPUT_PULLUP);
-    pinMode(3, INPUT_PULLUP);
-    pinMode(5, INPUT_PULLUP);
-    pinMode(2, INPUT_PULLUP);
-    pinMode(8, INPUT_PULLUP);
-    pinMode(9, INPUT_PULLUP);
+    pinMode(BUTTON_SIDE_RIGHT, INPUT_PULLUP);
+    pinMode(BUTTON_POWER, INPUT_PULLUP);
+    pinMode(BUTTON_BOTTOM_LEFT, INPUT_PULLUP);
+    pinMode(BUTTON_BOTTOM_RIGHT, INPUT_PULLUP);
+    pinMode(BUTTON_CONFIRM, INPUT_PULLUP);
+    pinMode(BUTTON_BACK, INPUT_PULLUP);
     if (xTaskCreate(render_task, "pocket_display", 6144, nullptr, 3, &renderer) != pdPASS) {
         return false;
     }
@@ -1196,7 +1228,7 @@ extern "C" void pocket_set_status(const char *value) {
     // wave for the return to main. The app graphic stays up meanwhile.
     switch (pocket_wave_on_caption(sleeping, !menu && classic_view == VIEW_MAIN, active_app >= 0)) {
     case POCKET_WAVE_NOW:
-        wave_until_us = last_status_us + 2100000;
+        wave_until_us = last_status_us + WAVE_US;
         wave_phase = 0;
         wave_phase_us = last_status_us;
         force_full = true;
@@ -1217,7 +1249,7 @@ extern "C" void pocket_toast(const char *value) {
     }
     xSemaphoreTake(lock_, portMAX_DELAY);
     snprintf(toast, sizeof(toast), "%s", value);
-    toast_until_us = esp_timer_get_time() + 4000000;
+    toast_until_us = esp_timer_get_time() + TOAST_US;
     xSemaphoreGive(lock_);
     notify();
 }

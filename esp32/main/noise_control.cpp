@@ -18,6 +18,7 @@
 #include "noise_control.h"
 #include "stack_monitor.h"
 #include "noise_upgrade.h"
+#include "pocket.h"
 
 #include <cstring>
 #include <cstdlib>
@@ -64,8 +65,10 @@ static char s_pocket_intro_vm[128] = {};
 // User-pressed status button (X4 Classic Confirm): queued by the UI task,
 // sent by the session loop on its own stream so it never races the intro.
 #define POCKET_STATUS_STREAM_ID 5
-static std::atomic<int> s_pocket_status_pending{0}; // 0 none, 1 caption, 2 caption+character
+static std::atomic<int> s_pocket_status_pending{0}; // 0 none, else a POCKET_ASK_* kind
 static std::atomic<int64_t> s_pocket_status_last_us{0};
+// Shortest gap between two button-pressed requests to Muse.
+static constexpr int64_t POCKET_ASK_MIN_GAP_US = 15000000;
 // Without include_markdown the identity reply is ~3 KB of JSON, mostly avatar
 // asset paths. Held only until it is parsed.
 #define IDENTITY_BODY_MAX  8192
@@ -961,15 +964,16 @@ static bool pocket_intro_request(esp_tls_t *tls, ClientSession &session, uint8_t
 // Queue a user-pressed caption request; the session loop sends it. Rate
 // limited so button mashing cannot spam the Muse's chat.
 extern "C" int pocket_request_caption(int kind) {
-    if (kind < 1 || kind > 4) return 2;
-    if (!s_connected) return 1;
+    if (kind < POCKET_ASK_STATUS || kind > POCKET_ASK_BRIEF) return POCKET_ASK_BUSY;
+    if (!s_connected) return POCKET_ASK_NOT_CONNECTED;
     int64_t now = esp_timer_get_time();
-    if (s_pocket_status_pending.load() != 0 || now - s_pocket_status_last_us.load() < 15000000) {
-        return 2;
+    if (s_pocket_status_pending.load() != 0 ||
+        now - s_pocket_status_last_us.load() < POCKET_ASK_MIN_GAP_US) {
+        return POCKET_ASK_BUSY;
     }
     s_pocket_status_last_us.store(now);
     s_pocket_status_pending.store(kind);
-    return 0;
+    return POCKET_ASK_QUEUED;
 }
 
 // ---- JSON message builders -------------------------------------------------
@@ -1683,18 +1687,19 @@ static session_result_t run_session(stack_monitor_t *stack) {
         if (s_register_acked && s_pocket_status_pending.load() != 0) {
             int kind = s_pocket_status_pending.exchange(0);
             const char *message =
-                kind == 2   ? "Muse Pocket status check: I pressed the status button on "
+                kind == POCKET_ASK_STATUS_AND_CHARACTER
+                    ? "Muse Pocket status check: I pressed the status button on "
                               "the reader. Refresh your character image with "
                               "display.draw_url (baseline JPEG, 480x480 canvas), then "
                               "call pocket.set_status with what you are currently "
                               "working on, or your latest activity if idle. Short plain "
                               "ASCII, up to 4 lines. Tell me in chat if a command fails."
-                : kind == 3 ? "Muse Pocket weather request: I opened the Weather "
+                : kind == POCKET_ASK_WEATHER ? "Muse Pocket weather request: I opened the Weather "
                               "app on the reader. Call pocket.set_status with the current "
                               "weather and today's forecast for my location, in Celsius, "
                               "short plain ASCII, up to 4 lines. Keep the character "
                               "visible. Tell me in chat if the command fails."
-                : kind == 4 ? "Muse Pocket brief request: I opened the Brief "
+                : kind == POCKET_ASK_BRIEF ? "Muse Pocket brief request: I opened the Brief "
                               "app on the reader. Call pocket.set_status with a short "
                               "brief for me: today's calendar highlights, anything "
                               "urgent, and one useful suggestion. Short plain ASCII, "

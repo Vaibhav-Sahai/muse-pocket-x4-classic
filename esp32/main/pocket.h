@@ -15,10 +15,24 @@ bool pocket_image_complete(void);
 void pocket_set_status(const char *text);
 // Transient on-screen feedback line in the footer.
 void pocket_toast(const char *text);
-// Ask the paired Muse (over /chat/stream, like the setup request) to push
-// a caption. kind: 1 = current activity, 2 = activity + character redraw,
-// 3 = weather, 4 = morning brief. Returns 0 when queued, 1 when not
-// connected, 2 when a request is already pending or was sent too recently.
+
+// What pocket_request_caption() can ask the paired Muse for.
+enum {
+    POCKET_ASK_STATUS = 1,               // a caption saying what it is working on
+    POCKET_ASK_STATUS_AND_CHARACTER = 2, // the same, plus a redrawn character
+    POCKET_ASK_WEATHER = 3,
+    POCKET_ASK_BRIEF = 4, // morning brief
+};
+
+// What it answers.
+enum {
+    POCKET_ASK_QUEUED = 0,
+    POCKET_ASK_NOT_CONNECTED = 1,
+    POCKET_ASK_BUSY = 2, // one is already pending, or the last was sent too recently
+};
+
+// Ask the paired Muse (over /chat/stream, like the setup request) to push a
+// caption. The request is queued; the connection loop sends it.
 int pocket_request_caption(int kind);
 const char *pocket_sdk_token(void);
 #ifdef __cplusplus
