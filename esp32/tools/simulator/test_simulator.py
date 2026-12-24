@@ -92,6 +92,28 @@ class Glass(Simulated):
         reader.press("back", wait=5) # leaving the list redraws everything
         self.assertLess(self.ghosting(reader), ghosted)
 
+    def test_opening_an_app_redraws_the_whole_screen_once(self):
+        def full_redraws(button):
+            before = reader.state()["full_refreshes"]
+            reader.press(button, wait=6)
+            return reader.state()["full_refreshes"] - before
+
+        reader = self.ready()
+        for text in ("An older caption.", "The newest caption."): # so History has something
+            reader.caption(text)
+            reader.run(12)
+        for row, title in enumerate(APPS):
+            with self.subTest(app=title):
+                reader.press("confirm", wait=6)
+                while reader.state()["row"] != row:
+                    reader.press("bottom_right", wait=2)
+                # Settings only needs a fast refresh.
+                self.assertEqual(full_redraws("confirm"), 0 if title == "Settings" else 1)
+                if title == "Info": # its bottom buttons open Quotes and History
+                    self.assertEqual(full_redraws("bottom_right"), 1)
+                while reader.state()["screen"] != "main":
+                    reader.press("back", wait=6)
+
     def test_glass_keeps_its_picture_without_power(self):
         with tempfile.TemporaryDirectory() as state_dir:
             reader = self.ready(state_dir=state_dir)

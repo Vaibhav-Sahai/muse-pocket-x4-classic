@@ -148,8 +148,10 @@ void show_info_toast() { // battery, connection, caption freshness
 
 // Show a main-layout app: its graphic fills the character canvas until
 // BACK returns to the character. Caption updates keep the graphic.
+// Does not ask for a redraw: the caller sets the text or toast next, and that does.
+// Asking here too would draw the whole screen once with the old text.
 void show_app(pocket_app_id_t id) {
-    update([&] {
+    locked([&] {
         current_view = VIEW_MAIN;
         active_app = id;
         force_full = true;
