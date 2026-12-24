@@ -22,10 +22,3 @@ typedef void (*button_cb)(void);
 
 bool button_init(button_cb on_short_press, button_cb on_double_press,
                  button_cb on_long_press);
-
-// Called from the button task on each press and release. Returning true from
-// a press claims it: it then counts as neither a tap nor a hold, and its
-// release is reported too. Must not block.
-typedef bool (*button_press_cb)(bool pressed);
-
-void button_set_press_cb(button_press_cb cb);

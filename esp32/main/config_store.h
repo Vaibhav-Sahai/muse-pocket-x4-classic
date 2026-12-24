@@ -56,4 +56,3 @@ bool config_clear_setup(void);
 bool config_is_provisioned(void);
 bool config_setup_complete(void);
 bool config_mark_setup_complete(void);
-bool config_clear_setup_complete(void);

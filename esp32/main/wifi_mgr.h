@@ -30,10 +30,6 @@ typedef struct {
 
 void wifi_mgr_init(void);
 
-// Returns the STA esp_netif handle (NULL before wifi_mgr_init()). The pointer
-// is stable for the lifetime of the process.
-esp_netif_t *wifi_mgr_get_netif(void);
-
 // Blocking connect. Returns true if associated + got IP within timeout_ms.
 bool wifi_mgr_connect(const char *ssid, const char *password, int timeout_ms);
 
@@ -48,10 +44,6 @@ bool wifi_mgr_get_connected_channel(uint8_t *channel);
 void wifi_mgr_disconnect(void);
 
 bool wifi_mgr_is_connected(void);
-
-// While wifi_mgr_connect() is joining a network, copies its name out and
-// returns true.
-bool wifi_mgr_joining(char *ssid, size_t cap);
 
 // Synchronous scan. Caller passes a buffer; returns the number of unique
 // SSIDs written (≤ max_entries) — per-BSSID records are collapsed to one entry

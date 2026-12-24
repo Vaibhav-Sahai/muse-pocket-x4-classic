@@ -43,23 +43,6 @@ typedef struct {
     void (*on_pairing_client_finished)(uint32_t session_generation);
 } ble_callbacks_t;
 
-struct ble_gatt_svc_def;
-struct ble_gap_event;
-
-// A second GATT service sharing this server (Muse's phone setup). Set it before
-// ble_server_start(): configure_host runs before the host starts, and
-// on_gap_event sees every GAP event; its return value is the event's result.
-typedef struct {
-    const struct ble_gatt_svc_def *svcs;
-    void (*configure_host)(void);
-    int (*on_gap_event)(struct ble_gap_event *event);
-} ble_companion_t;
-
-void ble_server_set_companion(const ble_companion_t *companion);
-// Keep advertising for the companion service even after setup is complete.
-void ble_server_set_companion_advertising(bool enabled);
-bool ble_server_is_started(void);
-
 void ble_server_start(const char *device_name, const ble_callbacks_t *cb);
 void ble_server_begin_advertising(void);
 void ble_server_stop_advertising(bool disconnect_client);

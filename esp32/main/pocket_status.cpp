@@ -796,18 +796,10 @@ extern "C" bool led_status_draw_rect(int x,int y,int w,int h,const uint16_t* pix
     for(int row=0;row<h;++row)for(int col=0;col<w;++col){size_t i=(row*w+col)*2;staging[(y+row)*W+x+col]=luma(bytes[i]<<8|bytes[i+1]);}
     xSemaphoreGive(lock_);return true;
 }
-extern "C" void led_status_draw_done(void) {
-    if(!renderer)return;
-    xSemaphoreTake(lock_,portMAX_DELAY);std::swap(avatar,staging);custom_avatar=true;loading=false;force_full=true;xSemaphoreGive(lock_);
-    await_frame(request_frame());
-}
 extern "C" void led_status_show_animation(void) {
     if(!renderer)return;
     xSemaphoreTake(lock_,portMAX_DELAY);custom_avatar=false;loading=false;force_full=true;xSemaphoreGive(lock_);notify();
 }
-extern "C" void led_status_set_voice(led_voice_t) {}
-extern "C" void led_status_set_level(float) {}
-extern "C" void led_status_show_volume(int) {}
 
 extern "C" void pocket_image_begin(void) {
     if(!renderer)return;

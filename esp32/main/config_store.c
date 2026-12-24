@@ -192,8 +192,3 @@ bool config_setup_complete(void) {
 bool config_mark_setup_complete(void) {
     return config_set_str(SETUP_COMPLETE_KEY, "1");
 }
-
-bool config_clear_setup_complete(void) {
-    const char *keys[] = {SETUP_COMPLETE_KEY};
-    return clear_and_verify(keys, sizeof(keys) / sizeof(keys[0]));
-}

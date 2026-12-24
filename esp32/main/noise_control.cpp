@@ -76,9 +76,7 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 #define RECONNECT_AUTH_FAILED_MS  60000
 #define RECONNECT_DELAY_STEP_MS   250
 #define KEEPALIVE_INTERVAL_MS     60000
-#define POWER_SAVE_QUIET_MS       1000    // noise_ctrl_set_power_save(): quiet this long,
-#define POWER_SAVE_POLL_MS        100     // then poll this often
-#define IDLE_QUIET_MS             50      // otherwise quiet this long,
+#define IDLE_QUIET_MS             50      // quiet this long,
 #define IDLE_POLL_MS              10      // then wait on the socket at most this long
 #define STABLE_SESSION_MS         30000
 #define VM_REFRESH_FAILURES       3
@@ -124,7 +122,6 @@ static char s_vm_id[128];
 static char *s_auth_token = nullptr;
 static volatile bool s_connected = false;
 static std::atomic<bool> s_running{false};
-static std::atomic<bool> s_power_save{false};
 // link.register request id for the current session, and whether its reply has
 // arrived. The session loop sends its own requests (the agent's name, the
 // Pocket intro) only AFTER the register reply, once the server has recorded
@@ -1515,7 +1512,7 @@ static void process_inbound_body_chunk(
 
 // The session loop's pause after a turn with nothing to do: a tick while
 // traffic is recent, then until the server sends something, for at most
-// IDLE_POLL_MS (POWER_SAVE_POLL_MS in power save). What the session sends
+// IDLE_POLL_MS. What the session sends
 // comes from queues that can't wake the wait, hence the cap. Polling every
 // tick when quiet cost about a tenth of a core, taken from drawing the avatar.
 static void idle_wait(esp_tls_t *tls, uint64_t last_busy_us) {
@@ -1526,7 +1523,7 @@ static void idle_wait(esp_tls_t *tls, uint64_t last_busy_us) {
         vTaskDelay(1);
         return;
     }
-    int ms = s_power_save && quiet_us > POWER_SAVE_QUIET_MS * 1000ULL ? POWER_SAVE_POLL_MS : IDLE_POLL_MS;
+    int ms = IDLE_POLL_MS;
     fd_set rd;
     FD_ZERO(&rd);
     FD_SET(fd, &rd);
@@ -1994,10 +1991,6 @@ extern "C" void noise_ctrl_set_command_cb(noise_ctrl_command_cb cb) {
     s_command_cb = cb;
 }
 
-extern "C" void noise_ctrl_set_power_save(bool on) {
-    s_power_save = on;
-}
-
 extern "C" void noise_ctrl_set_host(const char *host) {
     snprintf(s_noise_host, sizeof(s_noise_host), "%s",
              host && *host ? host : NOISE_DEFAULT_HOST);
@@ -2040,18 +2033,6 @@ extern "C" bool noise_ctrl_connect(const char *vm_id, const char *auth_token,
     return true;
 }
 
-extern "C" bool noise_ctrl_reconnect(const char *network_ssid) {
-    if (!s_connect_mutex) return false;
-    char vm_id[sizeof(s_vm_id)];
-    xSemaphoreTake(s_connect_mutex, portMAX_DELAY);
-    strlcpy(vm_id, s_vm_id, sizeof(vm_id));
-    char *token = s_auth_token ? strdup(s_auth_token) : nullptr;
-    xSemaphoreGive(s_connect_mutex);
-    bool ok = token && noise_ctrl_connect(vm_id, token, network_ssid);
-    free(token);
-    return ok;
-}
-
 extern "C" void noise_ctrl_disconnect(void) {
     if (!s_connect_mutex) return;
     xSemaphoreTake(s_connect_mutex, portMAX_DELAY);
@@ -2076,10 +2057,6 @@ extern "C" void noise_ctrl_disconnect(void) {
 
 extern "C" bool noise_ctrl_is_connected(void) {
     return s_connected;
-}
-
-extern "C" bool noise_ctrl_is_running(void) {
-    return s_task != nullptr;
 }
 
 extern "C" void noise_ctrl_send_command_result(
