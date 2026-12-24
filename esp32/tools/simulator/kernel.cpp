@@ -40,6 +40,7 @@ int64_t limit_us = 0;
 bool at_limit = false;
 bool live = false;
 double live_speed = 1;
+bool live_skips_refreshes = false;
 Clock::time_point live_start;
 int64_t live_start_us = 0;
 std::function<bool()> wakes_from_sleep; // set while in deep sleep
@@ -99,7 +100,11 @@ void schedule() {
                 next = std::min(next, task->wake_at);
             }
         }
-        if (live) {
+        if (live && live_skips_refreshes && next != NEVER && sim::panel_busy() &&
+            !sim::any_button_down()) {
+            clock_us = std::max(clock_us, next);
+            restart_wall_clock();
+        } else if (live) {
             int64_t wall = wall_clock_us();
             if (wall - clock_us > int64_t(1000000 * std::max(1.0, live_speed))) {
                 restart_wall_clock(); // the computer was asleep or stalled: do not race to catch up
@@ -194,10 +199,11 @@ void run_for(int64_t us) {
     }
 }
 
-void run_live(double speed) {
+void run_live(double speed, bool skip_refreshes) {
     now();
     live = true;
     live_speed = speed;
+    live_skips_refreshes = skip_refreshes;
     restart_wall_clock();
     at_limit = false;
     idle.notify_all();

@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compare import compare
+from run import Live
 from reader import PANELS, Crash, Reader, build, png
 
 APPS = ("Status", "Quotes", "Weather", "Brief", "History", "Pomodoro", "Info", "Settings")
@@ -412,6 +413,88 @@ class Simulator(Simulated):
         passed = (reader.state()["time"] - first) / 1e6 / (time.monotonic() - started)
         self.assertGreater(passed, 2) # a busy machine may fall behind
         self.assertLess(passed, 4.5)
+
+    def test_skipping_refreshes_waits_for_nothing_but_a_held_button(self):
+        def seconds_for_a_redraw(): # simulated and real
+            time.sleep(0.1)
+            before, started = reader.state(), time.monotonic()
+            reader.caption("Hello there.")
+            while True:
+                state = reader.state()
+                if state["full_refreshes"] > before["full_refreshes"] and not state["refreshing"]:
+                    return (state["time"] - before["time"]) / 1e6, time.monotonic() - started
+                self.assertLess(time.monotonic() - started, 20)
+                time.sleep(0.01)
+
+        reader = self.ready("uc8279")
+        reader.set_live(1, skip_refreshes=True)
+        simulated, real = seconds_for_a_redraw()
+        self.assertGreater(simulated, 1.3)
+        self.assertLess(real, 1)
+        reader = self.ready("uc8279")
+        reader.hold("side_right")
+        reader.set_live(1, skip_refreshes=True)
+        simulated, real = seconds_for_a_redraw()
+        self.assertGreater(real, 1.2)
+
+
+class Replaying(Simulated):
+    def live(self):
+        live = Live("ssd1677", program)
+        self.addCleanup(live.reader.close)
+        live.reader.run(20)
+        return live
+
+    def press(self, live, button):
+        live.do("hold", button)
+        live.reader.run(0.15)
+        live.do("release", button)
+        live.reader.run(5)
+
+    def test_new_code_ends_up_on_the_same_screen(self):
+        live = self.live()
+        self.press(live, "side_right")
+        self.press(live, "confirm") # a saved setting, which must not change twice
+        self.press(live, "back")
+        self.press(live, "bottom_right") # a quote, picked at random
+        live.do("caption", body=b"While you were reading.")
+        live.reader.run(8)
+        before, picture = live.reader.state(), live.reader.frame()
+        for _ in range(2):
+            live.replay(program)
+            after = live.reader.state()
+            for name in ("screen", "cadence", "status", "full_refreshes", "fast_refreshes"):
+                self.assertEqual(after[name], before[name], name)
+            self.assertEqual(live.reader.frame(), picture)
+            self.assertEqual(len(live.history), 9)
+
+    def test_replays_through_sleep_and_waking(self):
+        live = self.live()
+        live.do("hold", "power")
+        live.reader.run(3.5)
+        live.do("release", "power")
+        live.reader.run(10)
+        self.assertTrue(live.reader.state()["asleep"])
+        self.press(live, "power")
+        live.reader.run(20)
+        self.press(live, "confirm")
+        boots = live.reader.boots
+        self.assertEqual(live.reader.state()["screen"], "apps")
+        live.replay(program)
+        self.assertEqual(live.reader.state()["screen"], "apps")
+        self.assertEqual(live.reader.boots, boots)
+
+    def test_restarting_forgets_and_a_crash_does_not(self):
+        live = self.live()
+        self.press(live, "confirm")
+        live.reader._process.kill()
+        self.assertIsNone(live.update(0)["state"])
+        live.replay(program)
+        self.assertEqual(live.reader.state()["screen"], "apps")
+        live.do("restart")
+        live.replay(program)
+        self.assertEqual(live.reader.state()["screen"], "main")
+        self.assertEqual(live.history, [])
 
 
 if __name__ == "__main__":

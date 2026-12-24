@@ -322,13 +322,14 @@ bool run_command(const std::string &line, const std::string &data) {
         xTaskCreate(reply_loop, "reply", 0, nullptr, 1, &reply_task);
         xTaskCreate(main_task, "main", 0, nullptr, 1, nullptr);
     } else if (command == "run") {
-        int64_t ms = 0;
-        words >> ms;
-        sim::run_for(ms * 1000);
+        int64_t us = 0;
+        words >> us;
+        sim::run_for(us);
     } else if (command == "live") {
         double speed = 1;
-        words >> speed;
-        sim::run_live(speed);
+        bool skip_refreshes = false;
+        words >> speed >> skip_refreshes;
+        sim::run_live(speed, skip_refreshes);
     } else if (command == "glass") {
         send_glass();
         return true;

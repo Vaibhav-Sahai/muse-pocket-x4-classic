@@ -10,8 +10,13 @@ esp32/tools/simulator/run.py
 
 This opens a page with the reader on it. Press its buttons with the mouse or keyboard,
 send captions and a character, change the battery, or drop the connection.
-**Save a source file and the reader rebuilds and restarts by itself.** Compiler errors
-show in the page.
+**Save a source file and the page shows the new code within about a second, on the screen
+you were on.** It rebuilds, then repeats everything you did since the last restart. If your
+change makes those presses lead somewhere else, press **Restart** to start afresh. Compiler
+errors show in the page.
+
+Refreshes take as long as on the reader. To stop waiting for them, set **Speed** to
+"Real time, no waiting for refreshes".
 
 To save a picture of every screen, for example before and after a redesign:
 

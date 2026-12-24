@@ -46,13 +46,13 @@ class Panel {
     virtual int read_bit() {
         return -1;
     }
+    bool busy() const;
     Glass glass;
 
   protected:
     virtual void on_reset() = 0;
     virtual void on_command(uint8_t command) = 0;
     virtual void on_data(uint8_t value) = 0;
-    bool busy() const;
     void stay_busy(int64_t us);
     void complain(const char *format, ...) __attribute__((format(printf, 2, 3)));
 
