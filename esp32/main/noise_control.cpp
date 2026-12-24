@@ -69,7 +69,6 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 // Without include_markdown the identity reply is ~3 KB of JSON, mostly avatar
 // asset paths. Held only until it is parsed.
 #define IDENTITY_BODY_MAX  8192
-#define SHOW_AGENT_NAME 1
 
 #define RECONNECT_MIN_MS          1000
 #define RECONNECT_MAX_MS          15000
@@ -82,35 +81,24 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 #define STABLE_SESSION_MS         30000
 #define VM_REFRESH_FAILURES       3
 
-// On a board with the full UI but no PSRAM or tunnel, only control JSON and Muse's
-// voice notes and chat history cross this session, and the whole session has
-// to fit in what internal RAM Wi-Fi, TLS and the display leave, so the buffers
-// below are smaller.
-#define SMALL_CONTROL_SESSION 0
-
 // Max inbound service frame scratch. Daemon control responses are modest JSON;
 // the size dates from when this session also carried ~8 KB tunnel batches.
-// On the small session Muse's chat history rows (noise_ctrl_req_*) arrive here
-// too: ~2 KB plus three copies of the reply text, so allow ~10 KB.
-#define SVC_FRAME_SCRATCH (SMALL_CONTROL_SESSION ? 10240 : 12288)
+#define SVC_FRAME_SCRATCH 12288
 
 // Outbound scratch buffers: one 8 KB BodyChunk + framing overhead.
-#define OUT_SVC_SCRATCH   (SMALL_CONTROL_SESSION ? 6144 : 12288)
-#define OUT_ENV_SCRATCH   (SMALL_CONTROL_SESSION ? 6144 : 12288)
+#define OUT_SVC_SCRATCH   12288
+#define OUT_ENV_SCRATCH   12288
 
 // Max BodyChunk payload for a single control-stream ServiceFrame. Kept well
 // under the outbound scratch above so the ServiceFrame/envelope always fit;
 // larger control messages are split across multiple BodyChunks. The daemon
 // reassembles by the u32-LE length prefix, so chunk boundaries are transparent.
-#define CTRL_BODY_CHUNK_MAX (SMALL_CONTROL_SESSION ? 4096 : 8192)
+#define CTRL_BODY_CHUNK_MAX 8192
 
-// WebSocket send/receive buffers. The protocol allows 64 KB frames, but
-// outbound frames are bounded by OUT_ENV_SCRATCH and inbound ones by
-// SVC_FRAME_SCRATCH (the decrypted frame must fit there), so without PSRAM use
-// buffers just large enough for those plus framing and the AEAD tag.
+// WebSocket send and receive buffers: the largest frame the protocol allows
+// (64 KB). Both come from PSRAM.
 #define WS_BUF_SIZE ClientSession::kMaxOutboundWebSocketPayloadSize
-// Inbound WebSocket frames: SVC_FRAME_SCRATCH plus framing and the AEAD tag.
-#define WS_RX_BUF_SIZE (SMALL_CONTROL_SESSION ? 11 * 1024 : WS_BUF_SIZE)
+#define WS_RX_BUF_SIZE WS_BUF_SIZE
 
 static char s_node_id[64];
 static char s_display_name[64];
@@ -134,8 +122,6 @@ static bool s_heartbeat_registered = false;
 static TaskHandle_t s_task = nullptr;
 
 #define NOISE_CTRL_STACK 12288
-static void reserve_stack(void) {}
-static void release_stack(void) {}
 static SemaphoreHandle_t s_connect_mutex = nullptr;
 // Only the single Noise session task advances this nonzero generation.
 static noise_ctrl_session_generation_t s_session_generation_counter = 0;
@@ -833,13 +819,6 @@ static json_send_status send_json_body_chunk(esp_tls_t *tls, ClientSession &sess
     body.prefix_sent = true;
     return last ? json_send_status::Complete : json_send_status::Pending;
 }
-
-// ---- Extra daemon requests (noise_ctrl_req_*) --------------------------------
-
-// Only Muse opens these; Link-only gateways get the empty stubs below.
-static void req_init(void) {}
-static void req_end_all(void) {}
-static bool req_on_frame(const DecodedServiceFrame &) { return false; }
 
 // ---- Agent identity ----------------------------------------------------------
 
@@ -1650,8 +1629,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
         cJSON_Delete(stale.result);
     }
 
-    req_end_all();
-
     // 5. Queue link.register in the same slot as results so it too can pause
     // under DMA pressure while the event loop services RX and WS keepalives.
     {
@@ -1700,7 +1677,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
 
         // Ask for the agent's name (once) after the register ack, so the
         // request never races registration traffic.
-        if (SHOW_AGENT_NAME && !identity.requested && s_register_acked) {
+        if (!identity.requested && s_register_acked) {
             identity.requested = true;
             if (!identity_request(tls, session, svc_scratch, env_scratch, ws_buf)) {
                 error = true;
@@ -1766,9 +1743,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
             if (inbound.frame_status == InboundFrameStatus::Complete) {
                 auto &frame = inbound.frame;
-                if (req_on_frame(frame)) {
-                    // One of Muse's extra requests.
-                } else if (frame.stream_id == IDENTITY_STREAM_ID) {
+                if (frame.stream_id == IDENTITY_STREAM_ID) {
                     identity_on_frame(identity, frame);
                 } else if(frame.stream_id==POCKET_INTRO_STREAM_ID) {
                     // Chat body chunks are not device command frames.
@@ -1921,7 +1896,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
     }
 
     s_connected = false;
-    req_end_all();
     ESP_LOGI(TAG, "session ending (rx idle %llus at teardown)",
              (unsigned long long)((esp_timer_get_time() - last_rx_us) / 1000000));
     notify_status("ws_disconnected");
@@ -1980,8 +1954,6 @@ extern "C" void noise_ctrl_init(const char *node_id, const char *display_name,
     s_status_cb = on_status;
     s_connect_mutex = xSemaphoreCreateMutex();
     s_result_q = xQueueCreate(8, sizeof(pending_result));
-    req_init();
-    reserve_stack();
 }
 
 extern "C" void noise_ctrl_set_agent_name_cb(noise_ctrl_agent_name_cb cb) {
@@ -2020,11 +1992,9 @@ extern "C" bool noise_ctrl_connect(const char *vm_id, const char *auth_token,
     s_auth_token = strdup(auth_token);
 
     s_running = true;
-    release_stack();
     if (xTaskCreate(noise_ctrl_task, "noise_ctrl", NOISE_CTRL_STACK, nullptr, 5, &s_task) != pdPASS) {
         s_running = false;
         s_task = nullptr;
-        reserve_stack();
         ESP_LOGE(TAG, "failed to start noise control task");
         xSemaphoreGive(s_connect_mutex);
         return false;
@@ -2045,7 +2015,6 @@ extern "C" void noise_ctrl_disconnect(void) {
         vTaskDelay(pdMS_TO_TICKS(50));
         xSemaphoreTake(s_connect_mutex, portMAX_DELAY);
     }
-    reserve_stack();
     if (s_result_q) {
         pending_result stale;
         while (xQueueReceive(s_result_q, &stale, 0) == pdTRUE) {

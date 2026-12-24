@@ -173,7 +173,6 @@ static void check_boot_v2(bool setup, bool token, bool wifi, bool keep_endpoints
     assert((stored[1][0] != '\0') == keep_endpoints);
     assert((stored[2][0] != '\0') == keep_endpoints);
     assert((stored[3][0] != '\0') == (keep_endpoints && with_v2));
-    if (WIFI_WITHOUT_PAIRING && !setup && !token && wifi) assert(stored[0][0]);
 }
 static void check_boot(bool setup, bool token, bool wifi, bool keep_endpoints) {
     check_boot_v2(setup, token, wifi, keep_endpoints, false);
@@ -223,7 +222,7 @@ int main(void) {
         expect_endpoints(VM_API_DEFAULT_BASE_URL, NOISE_DEFAULT_HOST);
     }
     check_boot(false, false, false, false);  // Orphan endpoint keys.
-    check_boot(false, false, true, false);   // Unpaired Wi-Fi on Muse.
+    check_boot(false, false, true, false);   // Wi-Fi without a token.
     check_boot(true, false, true, false);    // Marker without credentials.
     check_boot(true, true, true, true);     // Complete custom setup.
     check_boot(false, true, true, true);    // Legacy marker migration.
@@ -236,14 +235,12 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "endpoint_lifecycle.c"
             source.write_text(harness)
-            for name, wifi, unpaired_wifi in (("devkit", "", 0), ("muse", "", 1),
-                                              ("dev_wifi", "dev", 0)):
+            for name, wifi in (("classic", ""), ("dev_wifi", "dev")):
                 with self.subTest(profile=name):
                     binary = Path(directory) / name
                     compiled = subprocess.run(
                         [*cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
                          f'-DCONFIG_HOMEHUB_WIFI_SSID="{wifi}"',
-                         f"-DWIFI_WITHOUT_PAIRING={unpaired_wifi}",
                          "-I", str(ROOT / "main"), str(source), "-o", str(binary)],
                         capture_output=True, text=True,
                     )
