@@ -5,6 +5,7 @@
 namespace pocket_ui {
 namespace {
 int pomodoro_shown_minutes = -1;
+const char *const LEAVE_HINT = "Keep holding for CrossPoint";
 
 bool i2c_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *data, size_t n) {
     if (!dev) {
@@ -13,268 +14,369 @@ bool i2c_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *data, size_t n)
     return i2c_master_transmit_receive(dev, &reg, 1, data, n, 50) == ESP_OK;
 }
 
-// A tap on one of the four bottom buttons. Holds are handled by the caller.
-// Classic bottom cluster: Left GPIO5, Right GPIO2, Confirm GPIO8, Back GPIO9
-// (active-low; FreeInk XTEINK_X4_CLASSIC and PapyriX kX4ClassicProfile agree).
-// Side Left GPIO0 stays with the SDK setup button.
-void on_bottom_tap(bool in_menu, int button) {
-    if (in_menu) {
-        if (button == BUTTON_BOTTOM_RIGHT) {
-            update([&] { selected_row = (selected_row + 1) % MENU_ROWS; });
-        } else if (button == BUTTON_BOTTOM_LEFT) {
-            update([&] { selected_row = (selected_row + MENU_ROWS - 1) % MENU_ROWS; });
-        } else if (button == BUTTON_CONFIRM) {
-            activate_settings_row();
-        } else if (button == BUTTON_BACK) {
-            locked([&] { settings_open = false; });
-            exit_to_main();
+void move_row(int step) {
+    update([&] { selected_row = (selected_row + step + MENU_ROWS) % MENU_ROWS; });
+}
+
+void move_app(int step) {
+    update([&] { selected_app = pocket_app_nav(selected_app, step); });
+}
+
+void adjust_focus(int step) {
+    update([&] { pocket_pomodoro_adjust(&pomodoro, step); });
+}
+
+void confirm_pomodoro() {
+    update([&] { pocket_pomodoro_confirm(&pomodoro, esp_timer_get_time() / 1000); });
+}
+
+void reset_pomodoro() {
+    update([&] { pocket_pomodoro_reset(&pomodoro); });
+}
+
+// A button that acts on a tap, however long.
+control_t tap(pocket_icon_t icon, void (*action)()) {
+    return {icon, action, nullptr, nullptr};
+}
+
+controls_t pomodoro_controls() {
+    const control_t back = tap(POCKET_ICON_BACK, go_back);
+    const control_t reset = tap(POCKET_ICON_AGAIN, reset_pomodoro);
+    switch (pomodoro.phase) {
+    case POCKET_POMO_IDLE:
+        return {back,
+                tap(POCKET_ICON_PLAY, confirm_pomodoro),
+                tap(POCKET_ICON_MINUS, [] { adjust_focus(-1); }),
+                tap(POCKET_ICON_PLUS, [] { adjust_focus(+1); }),
+                {},
+                {}};
+    case POCKET_POMO_FOCUS:
+    case POCKET_POMO_BREAK: // no reset while it runs: one stray press would lose the timer
+        return {back, tap(POCKET_ICON_PAUSE, confirm_pomodoro), {}, {}, {}, {}};
+    case POCKET_POMO_PAUSED:
+        return {back, tap(POCKET_ICON_PLAY, confirm_pomodoro), reset, {}, {}, {}};
+    case POCKET_POMO_DONE:
+        if (pomodoro.resume_phase == POCKET_POMO_FOCUS) { // on to the break, or skip it
+            return {back, tap(POCKET_ICON_CUP, confirm_pomodoro), reset, {}, {}, {}};
         }
+        return {back, tap(POCKET_ICON_CHECK, confirm_pomodoro), {}, {}, {}, {}};
+    }
+    return {back, {}, {}, {}, {}, {}};
+}
+
+controls_t settings_controls() {
+    controls_t controls = {tap(POCKET_ICON_BACK, go_back),
+                           tap(POCKET_ICON_CHECK, activate_settings_row),
+                           {},
+                           {},
+                           tap(POCKET_ICON_UP, [] { move_row(-1); }),
+                           tap(POCKET_ICON_DOWN, [] { move_row(+1); })};
+    switch (selected_row) {
+    case ROW_REFRESH:
+        if (refresh_choice() > 0) {
+            controls.left = tap(POCKET_ICON_MINUS, [] { step_refresh(-1); });
+        }
+        if (refresh_choice() + 1 < CADENCES) {
+            controls.right = tap(POCKET_ICON_PLUS, [] { step_refresh(+1); });
+        }
+        break;
+    case ROW_SLEEP:
+        controls.confirm.icon = POCKET_ICON_MOON;
+        break;
+    case ROW_RECOVERY:
+        controls.confirm = {};
+        if (recovery) {
+            controls.confirm = {POCKET_ICON_LEAVE, activate_settings_row, leave_muse, LEAVE_HINT};
+        }
+        break;
+    }
+    return controls;
+}
+
+controls_t history_controls() {
+    controls_t controls = {tap(POCKET_ICON_BACK, go_back), {}, {}, {}, {}, {}};
+    if (history_age + 1 < caption_history.count) {
+        controls.left = tap(POCKET_ICON_PREVIOUS,
+                            [] { show_caption(locked([&] { return history_age + 1; })); });
+    }
+    if (history_age > 0) {
+        controls.right = tap(POCKET_ICON_NEXT,
+                             [] { show_caption(locked([&] { return history_age - 1; })); });
+    }
+    controls.up = tap(POCKET_ICON_NONE, controls.left.tap);
+    controls.down = tap(POCKET_ICON_NONE, controls.right.tap);
+    return controls;
+}
+} // namespace
+
+// What the buttons do on the current screen, and the icons that say so. The icons on the
+// screen and the presses both come from here, so they cannot disagree. The rules:
+//   Back is one step back. The main screen has none, so there it opens Settings.
+//   Confirm is the main action.
+//   Left and Right are less and more, or previous and next. On the main screen and in Apps
+//   they are two shortcuts, the same ones.
+//   The side buttons move: up and down in a menu, previous and next in Quotes and History.
+//   A long press of the one for down is Confirm, on every screen. keep_pressing() sees to
+//   that by looking up Confirm here, so the two cannot differ.
+// Call it with the lock held. The functions in it take the lock, so call those without.
+controls_t current_controls() {
+    const control_t back = tap(POCKET_ICON_BACK, go_back);
+    if (settings_open) {
+        return settings_controls();
+    }
+    switch (current_view) {
+    case VIEW_APPS:
+        return {back,
+                tap(POCKET_ICON_CHECK,
+                    [] { launch_app(pocket_apps[locked([&] { return selected_app; })].id); }),
+                tap(POCKET_ICON_CLOCK, [] { launch_app(POCKET_APP_HISTORY); }),
+                tap(POCKET_ICON_QUOTE, [] { launch_app(POCKET_APP_QUOTES); }),
+                tap(POCKET_ICON_UP, [] { move_app(-1); }),
+                tap(POCKET_ICON_DOWN, [] { move_app(+1); })};
+    case VIEW_INFO:
+        return {back, {}, {}, {}, {}, {}};
+    case VIEW_POMO:
+        return pomodoro_controls();
+    case VIEW_MAIN:
+        break;
+    }
+    switch (active_app) {
+    case POCKET_APP_QUOTES:
+        return {back,
+                {},
+                tap(POCKET_ICON_PREVIOUS, [] { show_quote(-1); }),
+                tap(POCKET_ICON_NEXT, [] { show_quote(+1); }),
+                tap(POCKET_ICON_NONE, [] { show_quote(-1); }),
+                tap(POCKET_ICON_NONE, [] { show_quote(+1); })};
+    case POCKET_APP_HISTORY:
+        return history_controls();
+    case -1: // the main screen
+        return {{POCKET_ICON_COG, open_settings, leave_muse, LEAVE_HINT},
+                {POCKET_ICON_GRID, open_apps, [] { ask_muse(POCKET_ASK_STATUS_AND_CHARACTER); },
+                 "Keep holding to ask Muse"},
+                tap(POCKET_ICON_CLOCK, open_history),
+                tap(POCKET_ICON_QUOTE, open_quotes),
+                {},
+                {}};
+    default: // Status, Weather and Brief
+        return {back, tap(POCKET_ICON_AGAIN, ask_again), {}, {}, {}, {}};
+    }
+}
+
+namespace {
+bool side_left_used = false; // the last press of Side Left was for the screen, not for setup
+
+// What a button means right now.
+struct meaning_t {
+    control_t control;
+    int row; // the menu row it would act on
+
+    bool operator==(const meaning_t &other) const {
+        return control.icon == other.control.icon && control.tap == other.control.tap &&
+               control.hold == other.control.hold && row == other.row;
+    }
+};
+
+// The hand holding the reader has its thumb on the side button for down, so that one is on the
+// left for a left-handed person. The bottom buttons are the same for everybody.
+meaning_t meaning_of(int button) {
+    Locked hold;
+    controls_t controls = current_controls();
+    int row = settings_open ? selected_row : current_view == VIEW_APPS ? selected_app : 0;
+    switch (button) {
+    case BUTTON_BACK:
+        return {controls.back, row};
+    case BUTTON_CONFIRM:
+        return {controls.confirm, row};
+    case BUTTON_BOTTOM_LEFT:
+        return {controls.left, row};
+    case BUTTON_BOTTOM_RIGHT:
+        return {controls.right, row};
+    case BUTTON_SIDE_LEFT:
+        if (state == LED_STATE_PAIRING_CONFIRM_REQUIRED) {
+            return {{}, row}; // button.c is waiting for it
+        }
+        return {left_handed ? controls.down : controls.up, row};
+    default:
+        return {left_handed ? controls.up : controls.down, row};
+    }
+}
+
+// Whether a long press of it is Confirm.
+bool under_the_thumb(int button) {
+    Locked hold;
+    if (left_handed) {
+        return button == BUTTON_SIDE_LEFT && state != LED_STATE_PAIRING_CONFIRM_REQUIRED;
+    }
+    return button == BUTTON_SIDE_RIGHT;
+}
+
+struct press_t {
+    int button;
+    bool down;
+    bool finished; // it has acted, so letting go does nothing
+    bool thumb;    // a long press makes it Confirm
+    bool hinted;
+    int64_t since;
+    meaning_t meaning; // when the press began
+};
+
+// If another button changed the screen during the press, this one no longer means what its
+// icon said, so it does nothing.
+bool still_means_it(const press_t &press) {
+    return meaning_of(press.button) == press.meaning;
+}
+
+void start_press(press_t &press, int button, int64_t now) {
+    press = {button, true, false, under_the_thumb(button), false, now, meaning_of(button)};
+    if (button == BUTTON_SIDE_LEFT) {
+        locked([&] {
+            side_left_used = settings_open || current_view != VIEW_MAIN || active_app >= 0;
+        });
+    }
+}
+
+void keep_pressing(press_t &press, int64_t now) {
+    int64_t held = now - press.since;
+    if (press.thumb && held >= LONG_PRESS_US) {
+        // From here on it is a press of Confirm, on every screen, and nothing else.
+        if (press.button == BUTTON_SIDE_LEFT) {
+            locked([&] { side_left_used = true; });
+        }
+        bool valid = still_means_it(press);
+        press.thumb = false;
+        press.finished = true;
+        press.button = BUTTON_CONFIRM;
+        press.meaning = valid ? meaning_of(BUTTON_CONFIRM) : meaning_t{};
+        if (press.meaning.control.tap) {
+            press.meaning.control.tap();
+        }
+    }
+    const control_t &control = press.meaning.control;
+    if (!control.hold) {
         return;
     }
-    view_t view = locked([&] { return current_view; });
-    if (view == VIEW_APPS) {
-        if (button == BUTTON_BOTTOM_RIGHT) {
-            update([&] { selected_app = pocket_app_nav(selected_app, +1); });
-        } else if (button == BUTTON_BOTTOM_LEFT) {
-            update([&] { selected_app = pocket_app_nav(selected_app, -1); });
-        } else if (button == BUTTON_CONFIRM) {
-            int app = locked([&] { return selected_app; });
-            launch_app(pocket_apps[app].id);
-        } else if (button == BUTTON_BACK) {
-            exit_to_main();
+    if (!press.hinted && held >= HINT_US) {
+        press.hinted = true;
+        if (still_means_it(press)) {
+            show_toast(control.hint);
         }
-    } else if (view == VIEW_INFO) {
-        if (button == BUTTON_BACK) {
-            update([&] { current_view = VIEW_APPS; });
-        } else if (button == BUTTON_CONFIRM) {
-            launch_app(POCKET_APP_STATUS);
-        } else if (button == BUTTON_BOTTOM_RIGHT) {
-            show_app(POCKET_APP_QUOTES);
-            show_quote();
-        } else if (button == BUTTON_BOTTOM_LEFT) {
-            show_app(POCKET_APP_HISTORY);
-            show_older_caption();
+    }
+    if (held >= HOLD_US) {
+        press.finished = true;
+        void (*action)() = still_means_it(press) ? control.hold : nullptr;
+        press.meaning = {}; // once
+        if (action) {
+            action();
         }
-    } else if (view == VIEW_POMO) {
-        int64_t now_ms = esp_timer_get_time() / 1000;
-        const char *feedback = nullptr;
-        update([&] {
-            if (button == BUTTON_CONFIRM) {
-                pocket_pomodoro_confirm(&pomodoro, now_ms);
-            } else if (button == BUTTON_BOTTOM_LEFT) {
-                pocket_pomodoro_reset(&pomodoro);
-                feedback = "Timer reset";
-            } else if (button == BUTTON_BOTTOM_RIGHT) {
-                if (pomodoro.phase == POCKET_POMO_IDLE) {
-                    pocket_pomodoro_adjust(&pomodoro);
-                } else {
-                    feedback = "Focus length: set while Ready";
-                }
-            } else if (button == BUTTON_BACK) {
-                current_view = VIEW_APPS;
-            }
-            pomodoro_shown_minutes = -1;
-        });
-        if (feedback) {
-            show_toast(feedback);
-        }
-    } else { // main screen
-        if (button == BUTTON_BOTTOM_RIGHT) {
-            show_quote();
-        } else if (button == BUTTON_BOTTOM_LEFT) {
-            show_older_caption();
-        } else if (button == BUTTON_CONFIRM) { // Confirm opens the mini-app launcher
-            update([&] {
-                current_view = VIEW_APPS;
-                active_app = -1;
-                force_full = true;
-            });
-        } else if (button == BUTTON_BACK) {
-            bool in_app = locked([&] { return active_app >= 0; });
-            if (in_app) {
-                exit_to_main(); // BACK: app graphic -> character
-            } else {            // open Settings on the recovery row; hold to actually return
-                update([&] {
-                    settings_open = true;
-                    force_full = true;
-                    selected_row = ROW_RECOVERY;
-                });
-            }
+    }
+}
+
+void end_press(press_t &press, int64_t now) {
+    press.down = false;
+    if (press.finished || !press.meaning.control.tap || now - press.since < TAP_MIN_US ||
+        !still_means_it(press)) {
+        return;
+    }
+    if (press.hinted) { // let go before the hold: the hint is out of date
+        locked([&] { toast[0] = 0; });
+    }
+    press.meaning.control.tap();
+}
+
+// Everything but Power.
+// Classic bottom cluster: Left GPIO5, Right GPIO2, Confirm GPIO8, Back GPIO9
+// (active-low; FreeInk XTEINK_X4_CLASSIC and PapyriX kX4ClassicProfile agree).
+void read_controls(int64_t now) {
+    static const int buttons[] = {BUTTON_BACK,         BUTTON_CONFIRM,   BUTTON_BOTTOM_LEFT,
+                                  BUTTON_BOTTOM_RIGHT, BUTTON_SIDE_LEFT, BUTTON_SIDE_RIGHT};
+    static press_t presses[sizeof(buttons) / sizeof(buttons[0])] = {};
+    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
+        press_t &press = presses[i];
+        bool down = digitalRead(buttons[i]) == LOW;
+        if (down && !press.down) {
+            start_press(press, buttons[i], now);
+        } else if (down) {
+            keep_pressing(press, now);
+        } else if (press.down) {
+            end_press(press, now);
         }
     }
 }
 } // namespace
 
+extern "C" bool pocket_uses_side_left(void) {
+    return renderer && locked([&] { return side_left_used; });
+}
+
 void input_task(void *) {
-    bool was_right = false, was_power = false, fired = false;
-    int64_t right_down = 0, power_down = 0, last_battery = 0;
+    bool was_power = false, fired = false;
+    int64_t power_down = 0, last_battery = 0;
     for (;;) {
         int64_t now = esp_timer_get_time();
-        bool right = digitalRead(BUTTON_SIDE_RIGHT) == LOW,
-             power = digitalRead(BUTTON_POWER) == LOW;
-        if (right && !was_right) {
-            right_down = now;
-        }
-        if (!right && was_right && now - right_down >= TAP_MIN_US) {
-            update([&] {
-                if (settings_open) {
-                    selected_row = (selected_row + 1) % MENU_ROWS;
-                } else if (current_view == VIEW_APPS) {
-                    selected_app = pocket_app_nav(selected_app, +1);
-                } else if (current_view != VIEW_MAIN) {
-                    current_view = VIEW_APPS;
-                } else {
-                    settings_open = true;
-                    force_full = true;
-                    selected_row = 0;
-                    active_app = -1;
-                }
-            });
-        }
+        // Power is the same on every screen: tap for a clean picture and the battery, hold to
+        // sleep.
+        bool power = digitalRead(BUTTON_POWER) == LOW;
         if (power && !was_power) {
             power_down = now;
             fired = false;
         }
         if (power && !fired && now - power_down >= HOLD_US) {
             fired = true;
-            bool restore =
-                locked([&] { return settings_open && selected_row == ROW_RECOVERY && recovery; });
-            if (restore) {
-                pocket_return_to_crosspoint();
-            } else {
-                sleep_now();
-            }
+            sleep_now();
         }
         if (!power && was_power && !fired && now - power_down >= TAP_MIN_US) {
-            bool in_menu = locked([&] { return settings_open; });
-            if (in_menu) {
-                activate_settings_row();
-            } else {
-                view_t view;
-                int app;
-                {
-                    Locked hold;
-                    view = current_view;
-                    app = selected_app;
-                }
-                if (view == VIEW_APPS) {
-                    launch_app(pocket_apps[app].id);
-                } else if (view == VIEW_POMO) {
-                    on_bottom_tap(false, BUTTON_CONFIRM);
-                } else if (view == VIEW_INFO) {
-                    on_bottom_tap(false, BUTTON_CONFIRM);
-                } else {
-                    update([&] { force_full = true; });
-                    show_info_toast();
-                }
+            locked([&] { force_full = true; });
+            show_info_toast();
+        }
+        read_controls(now);
+        // Pomodoro runs in the background; redraw only on minute change.
+        if (pomodoro_ready) {
+            int done;
+            int mins;
+            bool in_pomo, focus_done;
+            {
+                Locked hold;
+                done = pocket_pomodoro_tick(&pomodoro, now / 1000);
+                mins = pocket_pomodoro_display_minutes(&pomodoro, now / 1000);
+                in_pomo = current_view == VIEW_POMO;
+                focus_done = pomodoro.resume_phase == POCKET_POMO_FOCUS;
+            }
+            if (done) {
+                locked([&] { force_full = true; });
+                show_toast(focus_done ? "Focus done! Take a break" : "Break done!");
+            } else if (in_pomo && mins != pomodoro_shown_minutes) {
+                pomodoro_shown_minutes = mins;
+                notify();
             }
         }
-        {
-            static const int keys[4] = {BUTTON_BOTTOM_LEFT, BUTTON_BOTTOM_RIGHT, BUTTON_CONFIRM,
-                                        BUTTON_BACK};
-            static bool was_key[4] = {};
-            static int64_t key_down[4] = {};
-            static bool hold_fired[4] = {};
-            for (int k = 0; k < 4; ++k) {
-                bool down = digitalRead(keys[k]) == LOW;
-                if (down && !was_key[k]) {
-                    key_down[k] = now;
-                    hold_fired[k] = false;
-                }
-                // Hold Back 3s on the main screen: return to CrossPoint, with
-                // the same verified-recovery requirement as the settings row.
-                if (keys[k] == BUTTON_BACK && down && !hold_fired[k] &&
-                    now - key_down[k] >= HOLD_US) {
-                    hold_fired[k] = true;
-                    bool restore = locked([&] {
-                        return !settings_open && current_view == VIEW_MAIN && active_app < 0 &&
-                               recovery;
-                    });
-                    if (restore) {
-                        pocket_return_to_crosspoint();
-                    } else {
-                        bool in_menu;
-                        view_t view;
-                        {
-                            Locked hold;
-                            in_menu = settings_open;
-                            view = current_view;
-                        }
-                        bool in_app = locked([&] { return active_app >= 0; });
-                        show_toast(in_menu             ? "BACK exits Settings"
-                                   : in_app            ? "BACK returns to character first"
-                                   : view == VIEW_MAIN ? "CrossPoint not verified"
-                                                       : "BACK goes to Apps");
-                    }
-                }
-                // Hold Confirm 3s on the main screen: status + character redraw.
-                if (keys[k] == BUTTON_CONFIRM && down && !hold_fired[k] &&
-                    now - key_down[k] >= HOLD_US) {
-                    hold_fired[k] = true;
-                    bool main_view = locked([&] {
-                        return !settings_open && current_view == VIEW_MAIN && active_app < 0;
-                    });
-                    if (main_view) {
-                        ask_muse(POCKET_ASK_STATUS_AND_CHARACTER);
-                    } else {
-                        show_toast("Hold CONFIRM: status, on main screen");
-                    }
-                }
-                if (!down && was_key[k] && now - key_down[k] >= TAP_MIN_US && !hold_fired[k]) {
-                    bool in_menu = locked([&] { return settings_open; });
-                    on_bottom_tap(in_menu, keys[k]);
-                }
-                was_key[k] = down;
+        // Wave animation: alternate the overlay tilt every 350ms
+        // for ~2.1s (6 frames), then one clean redraw.
+        bool wave_changed = locked([&] {
+            if (wave_until_us && now < wave_until_us && now - wave_phase_us >= WAVE_STEP_US) {
+                wave_phase ^= 1;
+                wave_phase_us = now;
+                return true;
             }
-            // Pomodoro runs in the background; redraw only on minute change.
-            if (pomodoro_ready) {
-                int done;
-                int mins;
-                bool in_pomo, focus_done;
-                {
-                    Locked hold;
-                    done = pocket_pomodoro_tick(&pomodoro, now / 1000);
-                    mins = pocket_pomodoro_display_minutes(&pomodoro, now / 1000);
-                    in_pomo = current_view == VIEW_POMO;
-                    focus_done = pomodoro.resume_phase == POCKET_POMO_FOCUS;
-                }
-                if (done) {
-                    locked([&] { force_full = true; });
-                    show_toast(focus_done ? "Focus done! Confirm: break"
-                                          : "Break done! Confirm: reset");
-                } else if (in_pomo && mins != pomodoro_shown_minutes) {
-                    pomodoro_shown_minutes = mins;
-                    notify();
-                }
+            if (wave_until_us && now >= wave_until_us) {
+                wave_until_us = 0;
+                force_full = true;
+                return true;
             }
-            // Wave animation: alternate the overlay tilt every 350ms
-            // for ~2.1s (6 frames), then one clean redraw.
-            bool wave_changed = locked([&] {
-                if (wave_until_us && now < wave_until_us && now - wave_phase_us >= WAVE_STEP_US) {
-                    wave_phase ^= 1;
-                    wave_phase_us = now;
-                    return true;
-                }
-                if (wave_until_us && now >= wave_until_us) {
-                    wave_until_us = 0;
-                    force_full = true;
-                    return true;
-                }
-                return false;
-            });
-            if (wave_changed) {
-                notify();
+            return false;
+        });
+        if (wave_changed) {
+            notify();
+        }
+        bool toast_ended = locked([&] {
+            if (toast[0] && now >= toast_until_us) {
+                toast[0] = 0;
+                return true;
             }
-            bool toast_ended = locked([&] {
-                if (toast[0] && now >= toast_until_us) {
-                    toast[0] = 0;
-                    return true;
-                }
-                return false;
-            });
-            if (toast_ended) {
-                notify();
-            }
+            return false;
+        });
+        if (toast_ended) {
+            notify();
         }
         if (now - last_battery >= BATTERY_POLL_US || !last_battery) {
             uint8_t soc = 0;
@@ -283,7 +385,6 @@ void input_task(void *) {
             }
             last_battery = now;
         }
-        was_right = right;
         was_power = power;
         delay(30);
     }

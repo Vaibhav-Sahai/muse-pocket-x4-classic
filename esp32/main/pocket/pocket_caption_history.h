@@ -1,5 +1,5 @@
-// Muse Pocket: small caption history ring for the X4 Classic, so the
-// Bottom Left button can cycle back through recent Muse captions.
+// Muse Pocket: small caption history ring for the X4 Classic, so
+// History can step back through recent Muse captions.
 // Pure logic, host-testable; storage is caller-owned (no allocation).
 #pragma once
 #include <stddef.h>

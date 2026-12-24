@@ -24,7 +24,8 @@ Read [README.md](README.md), then the guide relevant to the task:
 | `esp32/main/pocket/pocket_buttons.cpp` | Button reading and what each press does on each screen |
 | `esp32/main/pocket/pocket_actions.cpp` | Toasts, quotes, caption history, settings rows, opening apps |
 | `esp32/main/pocket/pocket_screens.cpp` | What each screen shows |
-| `esp32/main/pocket/pocket_draw.cpp` | Text, caption wrapping, graphics and footer drawing |
+| `esp32/main/pocket/pocket_draw.cpp` | Text, caption wrapping, graphics, icons and button bar drawing |
+| `esp32/main/pocket/pocket_icons.h` | The icon pictures |
 | `esp32/main/pocket/pocket_render.cpp` | Panel refresh task and sleep |
 | `esp32/main/pocket/pocket_recovery.c` | Check and boot the preserved CrossPoint image |
 | `esp32/main/pocket/pocket_token.c` | Reserved token field patched only in private output |

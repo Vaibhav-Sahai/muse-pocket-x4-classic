@@ -13,8 +13,11 @@ void pocket_image_begin(void);
 void pocket_image_abort(void);
 bool pocket_image_complete(void);
 void pocket_set_status(const char *text);
-// Transient on-screen feedback line in the footer.
+// Transient on-screen feedback line above the button icons.
 void pocket_toast(const char *text);
+// Whether the last press of Side Left was for the screen: it began in a menu or an app, or it
+// was a left-handed long press, which is Confirm. Then it must not open or reset the setup.
+bool pocket_uses_side_left(void);
 
 // What pocket_request_caption() can ask the paired Muse for.
 enum {

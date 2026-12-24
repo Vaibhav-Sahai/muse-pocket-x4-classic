@@ -40,7 +40,7 @@ CrossPoint writes the inactive firmware slot. Its own application stays in the
 other slot. Muse Pocket does not replace the reader's bootloader or partition
 table, and it keeps existing pairing and Wi-Fi storage.
 
-On first boot, press **Right** to open Muse Pocket Settings. The recovery row
+On first boot, press **Back** to open Muse Pocket Settings. The recovery row
 should say **Return to CrossPoint**. If it says **CrossPoint not verified**, stop
 and check the installed version and build: this firmware deliberately confirms
 only the exact official CrossPoint 2.0.0 x4c image. Do not bypass the check.
@@ -53,7 +53,8 @@ minutes. Initial Muse pairing does not need to finish within that time.
 2. Use **Add gadget** and select the reader's `MuseGadget…Pocket` advertisement.
 3. Follow the app's community-device pairing flow. Review the access it grants
    to the device; pair only firmware you trust.
-4. When the reader asks, press **Left** to confirm the physical device.
+4. When the reader asks, press **Side Left** to confirm the physical device. An
+   arrow on the screen points at it.
 5. Select your Wi-Fi network and complete setup.
 
 Once connected, the name comes from your paired Muse. The reader asks that Muse
@@ -62,9 +63,9 @@ see [display troubleshooting](usage.md#troubleshooting).
 
 ## Return to CrossPoint
 
-In Muse Pocket Settings, select **Return to CrossPoint** and hold **Power for
-3 seconds**. For the startup recovery path, hold **Right while starting** the
-reader; keep it held for at least 1.2 seconds.
+In Muse Pocket Settings, select **Return to CrossPoint** and hold **Confirm for
+3 seconds**, or hold **Back for 3 seconds** on the main screen. For the startup
+recovery path, hold **Side Right while starting** the reader; keep it held for at least 1.2 seconds.
 
 Recovery checks the other firmware slot against this exact official image:
 

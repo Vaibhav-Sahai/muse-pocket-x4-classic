@@ -22,12 +22,13 @@ freeink::PanelDriver *panel;
 SemaphoreHandle_t lock_, image_done;
 TaskHandle_t renderer;
 uint8_t *canvas, *avatar, *frame, *shown;
-bool custom_avatar = false, settings_open = false, flipped = false, sleeping = false;
+bool custom_avatar = false, settings_open = false, left_handed = false, sleeping = false;
 bool recovery = false, force_full = true, new_words = false;
 int selected_row = 0, cadence = 5, battery = -1;
 int64_t last_status_us = 0, last_draw_us = 0;
 led_state_t state = LED_STATE_BOOT;
 char title[64] = "Muse Pocket", status[241] = "Pair with Muse to get started";
+char app_text[241] = ""; // a quote or older caption shown in place of the status, "" = none
 char toast[64] = "";
 int64_t toast_until_us = 0;                 // transient button feedback line
 pocket_caption_history_t caption_history{}; // recent Muse captions
@@ -36,6 +37,7 @@ int64_t caption_updated_us = 0;             // when the newest Muse caption arri
 
 view_t current_view = VIEW_MAIN;
 int selected_app = 0;
+bool back_to_apps = false; // the open app came from the Apps menu, so Back returns there
 int active_app = -1;       // pocket_app_id_t showing its graphic on main layout, -1 = character
 bool pending_wave = false; // caption arrived in an app: wave once back on main
 int64_t wave_until_us = 0;
@@ -55,18 +57,18 @@ i2c_master_bus_handle_t i2c_bus;
 // Takes the lock itself, so call it without holding the lock.
 void save_settings() {
     int cadence_now;
-    bool flipped_now;
+    bool left_now;
     {
         Locked hold;
         cadence_now = cadence;
-        flipped_now = flipped;
+        left_now = left_handed;
     }
     nvs_handle_t h;
     if (nvs_open("muse_pocket", NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     nvs_set_u8(h, "cadence", cadence_now);
-    nvs_set_u8(h, "flip", flipped_now);
+    nvs_set_u8(h, "left_hand", left_now);
     nvs_commit(h);
     nvs_close(h);
 }
@@ -76,12 +78,15 @@ void load_settings() {
     nvs_handle_t h;
     uint8_t value;
     if (nvs_open("muse_pocket", NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, "cadence", &value) == ESP_OK &&
-            (value == 2 || value == 5 || value == 15 || value == 30)) {
-            cadence = value;
+        if (nvs_get_u8(h, "cadence", &value) == ESP_OK) {
+            for (int choice : cadences) {
+                if (value == choice) {
+                    cadence = value;
+                }
+            }
         }
-        if (nvs_get_u8(h, "flip", &value) == ESP_OK) {
-            flipped = value != 0;
+        if (nvs_get_u8(h, "left_hand", &value) == ESP_OK) {
+            left_handed = value != 0;
         }
         nvs_close(h);
     }
@@ -155,6 +160,7 @@ extern "C" bool led_status_init(void) {
     load_settings();
     peripherals_init();
     recovery = pocket_recovery_available();
+    pinMode(BUTTON_SIDE_LEFT, INPUT_PULLUP);
     pinMode(BUTTON_SIDE_RIGHT, INPUT_PULLUP);
     pinMode(BUTTON_POWER, INPUT_PULLUP);
     pinMode(BUTTON_BOTTOM_LEFT, INPUT_PULLUP);
@@ -215,6 +221,7 @@ extern "C" void pocket_set_status(const char *value) {
         custom_status = true;
         new_words = true;
         snprintf(status, sizeof(status), "%s", value ? value : "");
+        app_text[0] = 0; // new words show at once, also over a quote or an older caption
         last_status_us = esp_timer_get_time();
         pocket_caption_history_push(&caption_history, status);
         history_age = 0;

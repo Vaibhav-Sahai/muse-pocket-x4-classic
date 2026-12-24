@@ -2,20 +2,51 @@
 """The reader's firmware, run on the simulated hardware, does what docs/usage.md says."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compare import compare
 from run import Live
 import reader
-from reader import PANELS, Crash, Reader, build, png
+from reader import MAIN, PANELS, Crash, Reader, build, png
 
 APPS = ("Status", "Quotes", "Weather", "Brief", "History", "Pomodoro", "Info", "Settings")
+ICONS = {"".join(re.findall('"([.#]{14})"', art)): name for name, art in re.findall(
+    r"// ([A-Z]+)\n((?: +\"[.#]{14}\",\n){14})", (MAIN / "pocket" / "pocket_icons.h").read_text())}
+
+
+def icons_at(reader, places):
+    """The icons with their left top corners there, read from the picture. None: no icon."""
+    frame, found = reader.frame(), []
+    for left, top in places:
+        art = "".join("#" if frame[(top + y * 2) * 480 + left + x * 2] == 0 else "."
+                      for y in range(14) for x in range(14))
+        found.append(None if "#" not in art else ICONS.get(art, "not an icon"))
+    return tuple(found)
+
+
+def button_bar(reader):
+    """Beside Back, Confirm, Left and Right."""
+    return icons_at(reader, [(middle - 14, 764) for middle in (88, 179, 302, 393)])
+
+
+def side_icons(reader):
+    """Beside Side Left and Side Right."""
+    return icons_at(reader, [(4, 228), (448, 228)])
+
+
+def move_to(reader, row):
+    """In a menu, with the side button for down."""
+    down = "side_left" if reader.state()["left_handed"] else "side_right"
+    while reader.state()["row"] != row:
+        reader.press(down, wait=1)
 
 
 def setUpModule():
@@ -49,12 +80,13 @@ class EveryPanel(Simulated):
                 self.assertEqual(state["screen"], "main")
                 self.assertTrue(state["boot_confirmed"])
                 self.assertGreaterEqual(state["full_refreshes"], 1)
+                reader.caption("Something for History.")
+                reader.run(12)
                 seen = set()
                 for row, title in enumerate(APPS):
                     reader.press("confirm")
                     self.assertEqual(reader.state()["screen"], "apps")
-                    while reader.state()["row"] != row:
-                        reader.press("bottom_right", wait=1)
+                    move_to(reader, row)
                     reader.press("confirm")
                     self.assertNotEqual(reader.state()["screen"], "apps", title)
                     seen.add(reader.frame())
@@ -88,7 +120,7 @@ class Glass(Simulated):
         before = reader.state()
         clean = self.ghosting(reader)
         for _ in range(4):
-            reader.press("bottom_right")
+            reader.press("side_right")
         after = reader.state()
         self.assertEqual(after["full_refreshes"], before["full_refreshes"])
         self.assertGreater(after["fast_refreshes"], before["fast_refreshes"])
@@ -110,11 +142,9 @@ class Glass(Simulated):
         for row, title in enumerate(APPS):
             with self.subTest(app=title):
                 reader.press("confirm", wait=6)
-                while reader.state()["row"] != row:
-                    reader.press("bottom_right", wait=2)
+                move_to(reader, row)
+                reader.run(6)
                 self.assertEqual(full_redraws("confirm"), 1)
-                if title == "Info": # its bottom buttons open Quotes and History
-                    self.assertEqual(full_redraws("bottom_right"), 1)
                 while reader.state()["screen"] != "main":
                     reader.press("back", wait=6)
 
@@ -123,15 +153,11 @@ class Glass(Simulated):
         clean = self.ghosting(reader) # connecting replaced the title and the status
         reader.press("confirm")
         self.assertEqual(clean, self.ghosting(reader))
-        for button in ("back", "side_right"): # both open Settings
-            with self.subTest(settings_from=button):
-                while reader.state()["screen"] != "main":
-                    reader.press("back")
-                reader.press(button)
-                self.assertEqual(reader.state()["screen"], "settings")
-                self.assertEqual(self.ghosting(reader), clean)
-        while reader.state()["screen"] != "main":
-            reader.press("back")
+        reader.press("back")
+        reader.press("back") # opens Settings
+        self.assertEqual(reader.state()["screen"], "settings")
+        self.assertEqual(self.ghosting(reader), clean)
+        reader.press("back")
         reader.press("bottom_right")
         reader.run(10)
         reader.caption("It arrived while an app was open.")
@@ -193,8 +219,17 @@ class Buttons(Simulated):
         reader.restart()
         reader.run(20)
         self.assertFalse(reader.state()["crosspoint_ready"])
-        reader.press("back", seconds=3.5)
+        reader.press("back", seconds=3.5, wait=1)
         self.assertFalse(reader.in_crosspoint)
+        self.assertIn("not verified", reader.state()["toast"])
+        reader.press("back")
+        move_to(reader, 3)
+        reader.run(5)
+        self.assertEqual(button_bar(reader), ("BACK", None, None, None))
+        for button in ("confirm", "side_right"):
+            reader.press(button, seconds=3.5)
+            self.assertFalse(reader.in_crosspoint)
+            self.assertEqual(reader.state()["row"], 3)
 
     def test_side_right_held_at_start_returns_to_crosspoint(self):
         reader = self.ready()
@@ -203,13 +238,92 @@ class Buttons(Simulated):
         reader.press("power", wait=5)
         self.assertTrue(reader.in_crosspoint)
 
-    def test_holding_power_on_the_return_row_returns_to_crosspoint(self):
+    def test_holding_confirm_on_the_return_row_returns_to_crosspoint(self):
+        for button in ("confirm", "side_right"): # held, that one is Confirm too
+            with self.subTest(button=button):
+                reader = self.ready()
+                reader.press("back") # opens Settings
+                reader.press("side_left") # up from the first row is the last one
+                self.assertEqual(reader.state()["row"], 3)
+                reader.press("confirm", wait=1) # a tap only explains
+                self.assertIn("Hold for 3 seconds", reader.state()["toast"])
+                reader.press(button, seconds=2)
+                self.assertFalse(reader.in_crosspoint)
+                reader.press(button, seconds=3.5)
+                self.assertTrue(reader.in_crosspoint)
+
+    def test_a_hold_says_what_it_leads_to(self):
+        for button, hint, screen in (("back", "Keep holding for CrossPoint", "settings"),
+                                     ("confirm", "Keep holding to ask Muse", "apps")):
+            with self.subTest(button=button):
+                reader = self.ready()
+                reader.hold(button)
+                reader.run(0.8)
+                self.assertEqual(reader.state()["toast"], "")
+                reader.run(0.7)
+                self.assertEqual(reader.state()["toast"], hint)
+                reader.release(button) # too early: it was a tap after all
+                reader.run(3)
+                self.assertEqual(reader.state()["screen"], screen)
+                self.assertEqual(reader.state()["toast"], "")
+
+    def test_an_answer_to_a_press_does_not_wait_for_the_refresh_setting(self):
         reader = self.ready()
-        reader.press("back") # opens Settings on that row
-        reader.press("confirm", wait=1) # a tap only explains
-        self.assertIn("Hold POWER", reader.state()["toast"])
-        reader.press("power", seconds=3.5)
-        self.assertTrue(reader.in_crosspoint)
+        reader.press("back")
+        for _ in range(2):
+            reader.press("bottom_right") # every 30 seconds
+        self.assertEqual(reader.state()["cadence"], 30)
+        reader.press("back", wait=40)
+        before = reader.frame()
+        reader.press("bottom_left", wait=2) # no captions yet
+        self.assertNotEqual(reader.frame(), before)
+
+    def test_holding_side_left_erases_the_setup_only_on_the_main_screen(self):
+        def held(steps):
+            reader = self.ready()
+            for button in steps:
+                reader.press(button)
+            reader.press("side_left", seconds=5.5, wait=8)
+            return reader.state()["link"]
+
+        self.assertEqual(held(()), "unpaired")
+        for steps in (("confirm",), ("back",), ("bottom_right",),
+                      ("back", "side_right", "confirm", "back")): # left-handed: it is Confirm
+            with self.subTest(steps=steps):
+                self.assertEqual(held(steps), "online")
+
+    def test_a_left_handed_long_press_does_not_open_the_setup(self):
+        reader = self.ready()
+        for button in ("back", "side_right", "confirm", "back"):
+            reader.press(button)
+        reader.set("link", "unpaired")
+        reader.run(20)
+        reader.press("side_left", seconds=0.8)
+        self.assertEqual(reader.state()["screen"], "apps")
+        reader.press("side_left") # down
+        self.assertEqual(reader.state()["setups_opened"], 0)
+        reader.press("back")
+        reader.press("side_left") # a tap on the main screen does
+        self.assertEqual(reader.state()["setups_opened"], 1)
+
+    def test_two_quick_taps_move_two_rows(self):
+        reader = self.ready()
+        reader.press("confirm")
+        for _ in range(2):
+            reader.press("side_left", wait=0.15)
+        reader.run(3)
+        self.assertEqual(reader.state()["row"], len(APPS) - 2)
+        self.assertEqual(reader.state()["toast"], "")
+
+    def test_the_refresh_time_stops_at_both_ends(self):
+        reader = self.ready()
+        reader.press("back")
+        for button, times in (("bottom_left", (2, 2)), ("bottom_right", (5, 15, 30, 30))):
+            for expected in times:
+                reader.press(button)
+                self.assertEqual(reader.state()["cadence"], expected)
+            self.assertEqual(button_bar(reader), ("BACK", "CHECK", None, "PLUS")
+                             if expected == 2 else ("BACK", "CHECK", "MINUS", None))
 
     def test_power_tap_shows_the_battery(self):
         reader = self.ready()
@@ -222,11 +336,151 @@ class Buttons(Simulated):
         self.assertIn("Battery --%", reader.state()["toast"])
 
 
+BOTTOM = ("back", "confirm", "bottom_left", "bottom_right")
+SIDES = ("side_left", "side_right")
+
+
+class ButtonBar(Simulated):
+    """Every button on every screen: an icon if it does something, and none if it does not."""
+    APPS_BAR = ("BACK", "CHECK", "CLOCK", "QUOTE")
+    ANSWER = ("BACK", "AGAIN", None, None)
+    # How to get there from the main screen, and the icons that should be there. A number is a
+    # row to move to.
+    SCREENS = {
+        "main": ((), ("COG", "GRID", "CLOCK", "QUOTE")),
+        "apps": (("confirm",), APPS_BAR),
+        "status": (("confirm", 0, "confirm"), ANSWER),
+        "quotes": (("confirm", 1, "confirm"), ("BACK", None, "PREVIOUS", "NEXT")),
+        "weather": (("confirm", 2, "confirm"), ANSWER),
+        "brief": (("confirm", 3, "confirm"), ANSWER),
+        "newest caption": (("confirm", 4, "confirm"), ("BACK", None, "PREVIOUS", None)),
+        "older caption": (("bottom_left",), ("BACK", None, "PREVIOUS", "NEXT")),
+        "oldest caption": (("bottom_left", "bottom_left"), ("BACK", None, None, "NEXT")),
+        "pomodoro": (("confirm", 5, "confirm"), ("BACK", "PLAY", "MINUS", "PLUS")),
+        "pomodoro running": (("confirm", 5, "confirm", "confirm"), ("BACK", "PAUSE", None, None)),
+        "pomodoro paused": (("confirm", 5, "confirm", "confirm", "confirm"),
+                            ("BACK", "PLAY", "AGAIN", None)),
+        "info": (("confirm", 6, "confirm"), ("BACK", None, None, None)),
+        "settings, refresh": (("back",), ("BACK", "CHECK", "MINUS", "PLUS")),
+        "settings, hand": (("back", 1), ("BACK", "CHECK", None, None)),
+        "settings, sleep": (("back", 2), ("BACK", "MOON", None, None)),
+        "settings, return": (("back", 3), ("BACK", "LEAVE", None, None)),
+    }
+    MENUS = {"apps": len(APPS), "settings, refresh": 4, "settings, hand": 4, "settings, sleep": 4,
+             "settings, return": 4}
+
+    def at(self, steps, left_handed=False):
+        reader = self.ready("uc8279") # the quickest panel
+        for number in (1, 2, 3):
+            reader.caption(f"Caption {number}.")
+            reader.run(4)
+        if left_handed:
+            for button in ("back", "side_right", "confirm", "side_left", "back"):
+                reader.press(button, wait=2)
+            self.assertTrue(reader.state()["left_handed"])
+        for step in steps:
+            if isinstance(step, int):
+                move_to(reader, step)
+            else:
+                reader.press(step, wait=2)
+        reader.run(16) # no toast, and Muse may be asked again
+        return reader
+
+    def outcome(self, reader, button, seconds=0.15):
+        """What a press leads to: everything but how long it took to draw."""
+        if button:
+            reader.press(button, seconds=seconds, wait=3 - seconds)
+        else:
+            reader.run(3)
+        state = reader.state()
+        if state["asleep"]:
+            return "asleep"
+        return (reader.frame(), *(state[name] for name in (
+            "screen", "row", "status", "toast", "asks", "cadence", "left_handed", "link")))
+
+    def check(self, name, left_handed):
+        steps, icons = self.SCREENS[name]
+        reader = self.at(steps, left_handed)
+        self.assertEqual(button_bar(reader), icons)
+        up, down = reversed(SIDES) if left_handed else SIDES
+        chevrons = (("DOWN", "UP") if left_handed else ("UP", "DOWN")) if name in self.MENUS \
+            else (None, None)
+        if name != "main": # there Muse's own picture reaches the edges
+            self.assertEqual(side_icons(reader), chevrons)
+        row = reader.state()["row"]
+        nothing = self.outcome(reader, None)
+        after = {button: self.outcome(self.at(steps, left_handed), button)
+                 for button in (*BOTTOM, *SIDES)}
+        for button, icon in zip(BOTTOM, icons):
+            self.assertEqual(after[button] != nothing, icon is not None, button)
+        if name in self.MENUS:
+            rows = self.MENUS[name]
+            self.assertEqual((after[up][2], after[down][2]), ((row - 1) % rows, (row + 1) % rows))
+        elif name == "quotes" or name.endswith("caption"): # previous and next, like the bottom two
+            self.assertEqual((after[up], after[down]),
+                             (after["bottom_left"], after["bottom_right"]))
+        else:
+            self.assertEqual((after[up], after[down]), (nothing, nothing))
+        # Held, the one under the thumb is Confirm, wherever you are. The other one is not.
+        self.assertEqual(self.outcome(self.at(steps, left_handed), down, 0.8), after["confirm"])
+        self.assertEqual(self.outcome(self.at(steps, left_handed), up, 0.8), after[up])
+
+    def test_right_handed(self):
+        self.each_screen(False)
+
+    def test_left_handed(self):
+        self.each_screen(True)
+
+    def each_screen(self, left_handed):
+        with ThreadPoolExecutor(min(6, os.cpu_count())) as pool:
+            checks = {name: pool.submit(self.check, name, left_handed) for name in self.SCREENS}
+        for name, check in checks.items():
+            with self.subTest(screen=name):
+                check.result()
+
+    def test_back_always_leads_to_the_main_screen(self):
+        for name, (steps, _) in self.SCREENS.items():
+            if name == "main":
+                continue
+            with self.subTest(screen=name):
+                reader = self.at(steps)
+                back = 0
+                while reader.state()["screen"] != "main":
+                    reader.press("back", wait=2)
+                    back += 1
+                    self.assertLessEqual(back, 2)
+                self.assertEqual(back, 2 if steps[0] == "confirm" and len(steps) > 1 else 1)
+                self.assertEqual(reader.state()["status"], "Caption 3.")
+
+    def test_a_press_that_began_on_another_screen_does_nothing(self):
+        reader = self.ready()
+        reader.hold("bottom_right") # a quote
+        reader.run(0.1)
+        reader.press("confirm") # but first Apps
+        row = reader.state()["row"]
+        reader.release("bottom_right")
+        reader.run(5)
+        self.assertEqual(reader.state()["screen"], "apps")
+        self.assertEqual(reader.state()["row"], row)
+
+    def test_a_press_does_not_act_on_a_row_chosen_during_it(self):
+        reader = self.ready()
+        reader.press("back")
+        reader.press("side_right") # the hand
+        reader.hold("confirm")
+        reader.run(0.1)
+        reader.press("side_right") # but now Sleep
+        self.assertEqual(reader.state()["row"], 2)
+        reader.release("confirm")
+        reader.run(5)
+        self.assertFalse(reader.state()["asleep"])
+        self.assertFalse(reader.state()["left_handed"])
+
+
 class Apps(Simulated):
     def open(self, reader, title):
         reader.press("confirm")
-        while reader.state()["row"] != APPS.index(title):
-            reader.press("bottom_right", wait=1)
+        move_to(reader, APPS.index(title))
         reader.press("confirm", wait=1)
 
     def test_pomodoro_runs_in_the_background(self):
@@ -243,7 +497,16 @@ class Apps(Simulated):
         for _ in range(60):
             reader.run(2)
             toasts.add(reader.state()["toast"])
-        self.assertIn("Focus done! Confirm: break", toasts)
+        self.assertIn("Focus done! Take a break", toasts)
+        self.open(reader, "Pomodoro")
+        reader.run(5)
+        self.assertEqual(button_bar(reader), ("BACK", "CUP", "AGAIN", None))
+        reader.press("confirm")
+        self.assertEqual(button_bar(reader), ("BACK", "PAUSE", None, None))
+        reader.run(6 * 60)
+        self.assertEqual(button_bar(reader), ("BACK", "CHECK", None, None))
+        reader.press("confirm")
+        self.assertEqual(button_bar(reader), ("BACK", "PLAY", "MINUS", "PLUS"))
         self.assert_clean(reader)
 
     def test_pomodoro_pauses(self):
@@ -257,6 +520,16 @@ class Apps(Simulated):
         reader.press("confirm", wait=6) # resume
         self.assertNotEqual(reader.frame(), paused)
 
+    def test_pomodoro_length(self):
+        reader = self.ready()
+        self.open(reader, "Pomodoro")
+        reader.run(5)
+        ready = reader.frame()
+        reader.press("bottom_right")
+        self.assertNotEqual(reader.frame(), ready)
+        reader.press("bottom_left")
+        self.assertEqual(reader.frame(), ready)
+
     def test_quotes_do_not_repeat_back_to_back(self):
         reader = self.ready()
         shown = []
@@ -264,21 +537,30 @@ class Apps(Simulated):
             reader.press("bottom_right")
             shown.append(reader.state()["status"])
         self.assertEqual(reader.state()["screen"], "Quotes")
-        for first, second in zip(shown, shown[1:]):
-            self.assertNotEqual(first, second)
+        self.assertEqual(len(set(shown)), 12)
+        for quote in shown[-2::-1]: # and Left goes back through them
+            reader.press("bottom_left")
+            self.assertEqual(reader.state()["status"], quote)
 
     def test_history_goes_back_through_the_captions(self):
         reader = self.ready()
         reader.press("bottom_left", wait=1)
         self.assertEqual(reader.state()["toast"], "No captions yet")
+        self.assertEqual(reader.state()["screen"], "main")
+        self.open(reader, "History")
+        self.assertEqual(reader.state()["toast"], "No captions yet")
+        self.assertEqual(reader.state()["screen"], "apps")
+        reader.press("back")
         for number in range(1, 8): # it keeps the last 5
             reader.caption(f"Caption {number}.")
             reader.run(5)
-        shown = []
-        for _ in range(5):
-            reader.press("bottom_left")
-            shown.append(reader.state()["status"])
-        self.assertEqual(shown, [f"Caption {number}." for number in (6, 5, 4, 3, 7)])
+        for button, numbers in (("bottom_left", (6, 5, 4, 3, 3)), ("bottom_right", (4, 5, 6, 7, 7))):
+            for number in numbers: # it stops at both ends
+                reader.press(button)
+                self.assertEqual(reader.state()["status"], f"Caption {number}.")
+        reader.press("back")
+        self.assertEqual(reader.state()["screen"], "main")
+        self.assertEqual(reader.state()["status"], "Caption 7.")
 
 
 class Muse(Simulated):
@@ -378,7 +660,7 @@ class Muse(Simulated):
 
     def test_settings_survive_a_restart(self):
         reader = self.ready()
-        reader.press("side_right")
+        reader.press("back")
         self.assertEqual(reader.state()["screen"], "settings")
         before = reader.state()["cadence"]
         reader.press("confirm")
@@ -388,18 +670,38 @@ class Muse(Simulated):
         reader.run(20)
         self.assertEqual(reader.state()["cadence"], changed)
 
-    def test_flipped_orientation_turns_the_picture_around(self):
+    def test_the_hand_is_kept_and_does_not_move_the_picture(self):
         reader = self.ready()
-        normal = reader.frame()
+        right_handed = reader.frame()
+        reader.press("back")
         reader.press("side_right")
-        reader.press("side_right") # Orientation
         reader.press("confirm")
-        self.assertTrue(reader.state()["flipped"])
+        self.assertTrue(reader.state()["left_handed"])
+        self.assertEqual(side_icons(reader), ("DOWN", "UP"))
         reader.press("back", wait=6)
-        self.assertEqual(reader.frame(), normal[::-1])
+        self.assertEqual(reader.frame(), right_handed)
         reader.restart()
         reader.run(20)
-        self.assertEqual(reader.frame(), normal[::-1])
+        self.assertTrue(reader.state()["left_handed"])
+        self.assertEqual(reader.frame(), right_handed)
+
+    def test_pairing_is_asked_for_on_every_screen(self):
+        for steps in ((), ("confirm",), ("back",), ("bottom_right",),
+                      ("back", "side_right", "confirm")):
+            with self.subTest(steps=steps):
+                reader = self.ready()
+                for button in steps:
+                    reader.press(button)
+                reader.set("link", "unpaired")
+                reader.run(20)
+                before, row = reader.frame(), reader.state()["row"]
+                reader.phone()
+                reader.run(12)
+                self.assertEqual(reader.state()["connection"], "Press left side button")
+                self.assertNotEqual(reader.frame(), before)
+                reader.press("side_left", wait=20)
+                self.assertEqual(reader.state()["link"], "online")
+                self.assertEqual(reader.state()["row"], row)
 
 
 class Comparing(unittest.TestCase):
@@ -510,7 +812,7 @@ class Replaying(Simulated):
 
     def test_new_code_ends_up_on_the_same_screen(self):
         live = self.live()
-        self.press(live, "side_right")
+        self.press(live, "back")
         self.press(live, "confirm") # a saved setting, which must not change twice
         self.press(live, "back")
         self.press(live, "bottom_right") # a quote, picked at random

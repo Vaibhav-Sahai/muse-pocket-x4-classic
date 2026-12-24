@@ -6,69 +6,100 @@ API or poll a separate activity feed.
 
 ## What each button does
 
-| Button | Main screen | Apps / Settings |
-| --- | --- | --- |
-| Side Left | Confirm pairing; retry setup | SDK setup control |
-| Side Right | Open settings | Select the next row/app; from Info or Pomodoro, back to Apps |
-| Power | Clean refresh + info toast; hold 3 seconds to sleep | Launch app / change setting |
-| Bottom Left | Cycle past captions | Previous app/row; Pomodoro reset |
-| Bottom Right | **Quote** (dedicated, instant) | Next app/row; Pomodoro length |
-| Confirm | Open Apps; hold 3 seconds for status + character | Open app / change setting |
-| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return, only while the character is showing | Exit to main/apps |
+A small icon on the screen beside a button shows what it does. **No icon beside a bottom
+button means it does nothing there.**
 
-Holding Back to return uses the same verified-recovery check as the settings
-row; if CrossPoint is not verified, the reader stays in Muse Pocket and says
-so.
+| Button | What it does |
+| --- | --- |
+| Back | One step back. On the main screen it opens Settings; hold 3 seconds there to return to CrossPoint |
+| Confirm | The main action: open, change, start, ask again. On the main screen it opens Apps; hold 3 seconds there to ask Muse for its status and character |
+| Bottom Left, Bottom Right | Less and more, or previous and next. On the main screen and in Apps, two shortcuts: past captions and a quote |
+| Side Left, Side Right | Up and down in a menu, previous and next in Quotes and History |
+| **Long press of Side Right** | **Confirm, on every screen.** Where Confirm does nothing, so does this |
+| Power | Tap: clean refresh, plus battery and connection. Hold 3 seconds: sleep. A tap wakes a sleeping reader |
+
+A long press is about half a second. If Confirm has a 3-second hold on that screen, as on
+Return to CrossPoint, keep holding Side Right for the same. On the main screen a long press
+opens Apps, so asking Muse for its character needs Confirm itself. During a 3-second hold a
+message says what it leads to; let go before that and it counts as a tap.
+
+### Left-handed
+
+Set **Hand** to left in Settings and the two side buttons trade jobs: Side Left is down and,
+with a long press, Confirm. The picture and the bottom buttons stay as they are.
+
+### Pairing and setup
+
+When pairing needs a confirmation, every screen says so, with an arrow pointing at Side
+Left. Press it. Until then it does nothing else.
+
+On the **main screen**, a tap of Side Left retries an unfinished setup, and holding it for 5
+seconds resets Muse setup and forgets its Wi-Fi credentials. In menus and apps it does
+neither. With Hand set to left a long press is Confirm there too, so set Hand to right
+before resetting the setup.
+
+### The icons on each screen
+
+| Screen | Back | Confirm | Left | Right |
+| --- | --- | --- | --- | --- |
+| Main | Cog: Settings | Grid: Apps | Clock: past captions | Quote mark: a quote |
+| Apps | Back | Check: open | Clock: past captions | Quote mark: a quote |
+| Settings, Refresh | Back | Check: next choice | Minus: shorter, if any | Plus: longer, if any |
+| Settings, Hand | Back | Check: change | — | — |
+| Settings, Sleep | Back | Moon: sleep | — | — |
+| Settings, Return to CrossPoint | Back | A way out: hold to leave | — | — |
+| Status, Weather, Brief | Back | Circling arrow: ask again | — | — |
+| Quotes | Back | — | Previous quote | Next quote |
+| History | Back | — | Older caption, if any | Newer caption, if any |
+| Pomodoro, ready | Back | Play: start | Minus: shorter | Plus: longer |
+| Pomodoro, running | Back | Pause | — | — |
+| Pomodoro, paused | Back | Play: resume | Circling arrow: reset | — |
+| Pomodoro, focus done | Back | Cup: start the break | Circling arrow: reset | — |
+| Pomodoro, break done | Back | Check: finish | — | — |
+| Info | Back | — | — | — |
+
+In Apps and Settings, arrows at the edges of the screen show which side button is up and
+which is down.
+
+Back returns to Apps if you opened the app from there, otherwise to the main screen.
+
+One line above the icons is for messages, such as "Already asked - give it a moment",
+and, on the main screen, for the connection until the reader is connected.
 
 ## Settings and controls
 
-Press **Right** on the main screen to open Settings, then press Right to move
-through the rows. Press **Power** to change the selected setting.
+Press **Back** on the main screen to open Settings. The **side buttons** move through the
+rows and **Confirm** changes the selected one.
 
 | Setting | Choices |
 | --- | --- |
 | Refresh | 2, 5, 15 or 30 seconds |
-| Orientation | Normal or flipped |
+| Hand | Right or left: which side button is down and, with a long press, Confirm |
 | Sleep | Show a "Sleeping" screen and stop live updates |
-| Return to CrossPoint | Hold Power for 3 seconds to return |
-| Back to Muse | Return to the companion screen |
+| Return to CrossPoint | Hold Confirm for 3 seconds to return |
 
-Refresh and orientation are saved in the separate `muse_pocket` settings area.
+Refresh and hand are saved in the separate `muse_pocket` settings area.
 
-**Confirm opens a mini-app launcher** — the X4 Classic is
-button-only, so functionality lives in small apps instead of touch targets.
-Bottom Left/Right (or Side Right) move through the Apps menu, Confirm or
-Power opens the highlighted app, Back exits. The app registry
-(`esp32/main/pocket/pocket_apps.h`) is a plain list, but a new mini-app also needs
-art and a few other edits: see
+Holding Back on the main screen also returns to CrossPoint. Both use the same recovery
+check. If CrossPoint is not verified, the row says so and Confirm does nothing on it, and
+holding Back only shows a message.
+
+## Mini-apps
+
+Press **Confirm** on the main screen to open Apps, move with the **side buttons**, and
+press **Confirm** to open one. To add your own, see
 [Adding a mini-app](code-map.md#adding-a-mini-app).
 
 | Mini-app | What it does |
 | --- | --- |
 | Status | Sends your Muse a chat request; it replies by pushing its current activity as the caption |
-| Quotes | Shows a cute/ironic reading quote from a built-in list (local, offline, no repeats back-to-back) |
+| Quotes | Shows a cute/ironic reading quote from a built-in list (local, offline). Opens on a random one, never the same twice in a row |
 | Weather | Asks your Muse to push the current weather + forecast as the caption (Celsius) |
 | Brief | Asks your Muse to push a short brief (calendar highlights, urgent items, one suggestion) |
-| History | Cycles back through the last 5 captions Muse sent |
-| Pomodoro | 25/5 focus timer; minute-resolution e-ink updates, runs in the background, toasts on completion |
+| History | Shows the last 5 captions Muse sent |
+| Pomodoro | Focus timer, 25 minutes unless changed (5 to 60), then a 5-minute break; minute-resolution e-ink updates, runs in the background, says when it is done |
 | Info | Battery %, connection state, Muse name, caption freshness, recovery state |
-| Settings | The existing settings menu (refresh cadence lives here now) |
-
-Quotes also has a **dedicated button**: Bottom Right on the main screen
-shows a quote immediately, no launcher needed — it's the most-pressed
-delight button, so it earns the easiest reach. Bottom Left on the main
-screen cycles past captions. Confirm held for 3 seconds on the main
-screen asks Muse for status *and* a character redraw. Power tap does a
-clean refresh plus an info toast (battery, connection, caption age).
-
-In Settings, Side Right and Bottom Right select the next row, Bottom
-Left selects the previous row, Confirm and Power change the selected
-setting, and Back exits. In Pomodoro, Confirm starts/pauses/advances,
-Bottom Right cycles the focus length while ready (5–60 min), Bottom Left
-resets, Back returns to Apps (the timer keeps running). Back on the main
-screen opens Settings on the Return to CrossPoint row — hold Back for
-3 seconds to return directly, subject to the same verified-recovery
-check. Side Left keeps its pairing/setup role.
+| Settings | The settings menu above |
 
 Status/Weather/Brief requests are rate-limited (one per 15 seconds) and
 sent over the same `/chat/stream` path as the setup request; if the
@@ -90,8 +121,8 @@ caption), while the launcher, Info, Pomodoro and Settings show their
 graphic scaled above their content. A caption arriving from Muse
 updates the text only; it never replaces the app graphic, so Muse
 should push character art only on setup or Confirm-hold, and captions
-for everything else. Pressing **Back** in an app returns to the main
-screen and the Muse-pushed character comes back.
+for everything else. The Muse-pushed character comes back when you
+return to the main screen.
 
 When a new caption arrives on the main screen, the character **waves**:
 a raised-hand overlay with motion arcs animates in the corner of the
@@ -101,48 +132,12 @@ held in memory, so the wave is drawn around them, never into them. If
 a caption arrives while an app or menu is up, one wave is queued and
 plays when you return to the main screen. No wave while sleeping.
 
-Power wakes a sleeping reader. After setup, Side Left has no other job on the
-main screen, and pressing it shows a toast saying so. Holding Side Left for
-5 seconds resets Muse setup and forgets its Wi-Fi credentials.
-
-## On-screen button guidance
-
-Every screen carries a footer hint bar naming what to press,
-designed after Apple's Human Interface Guidelines, adapted to a
-button-only e-ink device:
-
-- **Clarity** — the primary action and its button are named in plain
-  verbs (`CONFIRM Apps`, `BACK Exit`), never cryptic abbreviations.
-  Buttons are always called by their physical names: SIDE L/R,
-  BOTTOM L/R, CONFIRM, BACK, POWER.
-- **Discoverability** — long-press actions are hinted where they exist
-  (`Hold BACK CrossPoint`) and are never the only path: the same result
-  is reachable by tapping through Settings or the Apps launcher.
-- **Consistency** — the same button means the same thing on every
-  screen: BACK always goes back or exits, CONFIRM always opens or
-  confirms, the bottom pair always moves previous/next in lists.
-- **Feedback** — every press produces a visible change or a toast in
-  the footer's primary slot; there are no silent or dead presses.
-- **Deference** — hints stay in the small footer, below the character
-  and caption, so content stays primary.
-
-| Screen | Footer primary | Footer secondary |
-| --- | --- | --- |
-| Main (connected) | `CONFIRM Apps   BOTTOM R Quote` | `BACK Settings - BOTTOM L History - Hold BACK CrossPoint` |
-| Main (setup/pairing) | Connection instruction, e.g. `Press SIDE L to confirm` | Same as above |
-| App graphic (Status/Quotes/Weather/Brief/History) | `BACK Character   CONFIRM Apps` | App-specific, e.g. `BOTTOM R Another quote - BOTTOM L History` |
-| Apps launcher | `CONFIRM Open   BACK Exit` | `BOTTOM L/R Move - SIDE R Next - POWER Open` |
-| Info | `CONFIRM Ask Muse   BACK Apps` | `BOTTOM R Quote - BOTTOM L History - POWER Ask Muse` |
-| Pomodoro | `CONFIRM Start/Pause/Resume/Next   BACK Apps` | `BOTTOM R Focus length - BOTTOM L Reset - POWER Start` (ready) |
-| Settings | `CONFIRM Change   BACK Exit` (row-aware: Sleep / Back to Muse / `Hold POWER Return to CrossPoint`) | `BOTTOM L/R Move - SIDE R Next - POWER Change` |
-| Sleeping | `Press POWER to wake` | — |
-
-![X4 Classic button flow](images/x4-classic-button-flow.png)
+### Screen refreshes
 
 The refresh setting spaces out connection and name changes on the character
 screen; a new caption does not wait for it. Opening a screen, a new image, name
 or caption use a full refresh, which flashes and leaves nothing of the old picture.
-Small changes (moving between rows, footer messages, reconnecting) use a fast one,
+Small changes (moving between rows, messages, reconnecting) use a fast one,
 which can leave a faint trace; after ten of those the display does a full refresh.
 
 ## Commands your Muse can call
@@ -192,7 +187,7 @@ must execute the display commands and decide when its activity has changed.
 - **CrossPoint not verified:** follow the [recovery guide](install.md); do not
   weaken the pinned-image check to make the warning disappear.
 - **Screen is blank or stuck:** the driver stops after an inconclusive panel
-  probe or a busy timeout. Try the held-Right startup recovery path. Do not
+  probe or a busy timeout. Try holding Side Right during startup. Do not
   flash a different model's pin map or partition table. Leave the bootloader,
   partition table, eFuses, stock calibration and pairing storage alone.
 

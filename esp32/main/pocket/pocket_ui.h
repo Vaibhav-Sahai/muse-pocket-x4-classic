@@ -8,7 +8,7 @@
 //   pocket_buttons.cpp  reads the buttons and decides what each press does
 //   pocket_actions.cpp  what the presses do: toasts, quotes, captions, opening apps
 //   pocket_screens.cpp  what each screen shows
-//   pocket_draw.cpp     drawing helpers: text, rectangles, graphics, the footer
+//   pocket_draw.cpp     drawing helpers: text, rectangles, graphics, icons, the button bar
 //   pocket_render.cpp   the task that sends each frame to the panel, and going to sleep
 #pragma once
 #include "sdkconfig.h"
@@ -32,8 +32,9 @@ namespace pocket_ui {
 constexpr int W = 480, H = 800, AVATAR = 480, AVATAR_Y = 104;
 constexpr size_t FRAME = 800 * 480 / 8;
 
-// Buttons, by GPIO number. A pressed button reads LOW. The side Left button
-// (GPIO0) is not here: it belongs to the SDK's setup code in button.c.
+// Buttons, by GPIO number. A pressed button reads LOW. The SDK's setup code in button.c
+// reads Side Left as well, for pairing: see pocket_uses_side_left().
+constexpr int BUTTON_SIDE_LEFT = 0;
 constexpr int BUTTON_SIDE_RIGHT = 7;
 constexpr int BUTTON_POWER = 3;
 constexpr int BUTTON_BOTTOM_LEFT = 5;
@@ -51,21 +52,42 @@ constexpr uint8_t GAUGE_REG_PERCENT = 0x04;
 constexpr int64_t SECOND_US = 1000000;
 constexpr int64_t MINUTE_US = 60 * SECOND_US;
 constexpr int64_t TAP_MIN_US = 50000;                // anything shorter is contact bounce
+constexpr int64_t LONG_PRESS_US = 600000;            // the side button under the thumb becomes Confirm
 constexpr int64_t HOLD_US = 3 * SECOND_US;           // press this long for a "hold" action
-constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a footer message stays up
+constexpr int64_t HINT_US = SECOND_US;               // and this long to be told about it
+constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a message stays up
 constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
 constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
 constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
 constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw
 
-constexpr int MENU_ROWS = 5, ROW_REFRESH = 0, ROW_ORIENTATION = 1, ROW_SLEEP = 2, ROW_RECOVERY = 3,
-              ROW_BACK = 4;
+// Where the buttons are, in canvas pixels: the middle of each bottom button from the left
+// edge, and of the two on the sides from the top. Measured on a photo, to about 5 pixels.
+constexpr int BACK_X = 88, CONFIRM_X = 179, LEFT_X = 302, RIGHT_X = 393;
+constexpr int SIDE_Y = 242, POWER_Y = 65;
+
+constexpr int MENU_ROWS = 4, ROW_REFRESH = 0, ROW_HAND = 1, ROW_SLEEP = 2, ROW_RECOVERY = 3;
 
 enum view_t {
     VIEW_MAIN,
     VIEW_APPS,
     VIEW_INFO,
     VIEW_POMO
+};
+
+// One button on the current screen: the icon beside it and what it does.
+// No icon and no tap means the button does nothing here.
+struct control_t {
+    pocket_icon_t icon;
+    void (*tap)();
+    void (*hold)();   // after HOLD_US; without one, a long press is a tap
+    const char *hint; // what holding on will do, shown after HINT_US
+};
+
+// The four at the bottom, and the two on the sides: `down` is the one under the thumb of the
+// hand holding the reader, `up` the other.
+struct controls_t {
+    control_t back, confirm, left, right, up, down;
 };
 
 // Shared state, defined in pocket_status.cpp. lock_ protects all of it that changes
@@ -76,14 +98,16 @@ extern freeink::PanelDriver *panel;
 extern SemaphoreHandle_t lock_, image_done;
 extern TaskHandle_t renderer;
 extern uint8_t *canvas, *avatar, *frame, *shown;
-extern bool custom_avatar, settings_open, flipped, sleeping;
+extern bool custom_avatar, settings_open, left_handed, sleeping;
 extern bool recovery;
 extern bool force_full; // redraw everything now, with a full refresh
 extern bool new_words;  // the title or status changed: a fast refresh would leave the old one showing
 extern int selected_row, cadence, battery;
+constexpr int cadences[] = {2, 5, 15, 30}; // the choices for `cadence`, in seconds
+constexpr int CADENCES = 4;
 extern int64_t last_status_us, last_draw_us;
 extern led_state_t state;
-extern char title[64], status[241];
+extern char title[64], status[241], app_text[241];
 extern char toast[64];
 extern int64_t toast_until_us;
 extern pocket_caption_history_t caption_history;
@@ -92,6 +116,7 @@ extern int64_t caption_updated_us;
 extern view_t current_view;
 extern int selected_app;
 extern int active_app;
+extern bool back_to_apps;
 extern bool pending_wave;
 extern int64_t wave_until_us;
 extern int wave_phase;
@@ -114,7 +139,10 @@ void centred(const char *str, int y, int max_scale);
 void wrapped(const char *str, int y);
 uint8_t luma(uint16_t rgb);
 void default_character();
-void draw_footer(const char *primary, const char *secondary);
+void draw_icon(pocket_icon_t icon, int x, int y, int scale);
+void draw_controls(const controls_t &controls);
+void draw_notice(const char *message);
+void draw_edge_arrow(bool right_edge, int y);
 void draw_app_art(pocket_art_id_t art, int x, int y, int size);
 void draw_wave_overlay();
 
@@ -124,16 +152,25 @@ void compose();
 
 // pocket_actions.cpp
 void activate_settings_row();
+int refresh_choice();
+void step_refresh(int step);
 void show_toast(const char *msg);
 void ask_muse(int kind);
-void show_quote();
-void show_older_caption();
+void ask_again();
+void show_quote(int step);
+void show_caption(int age);
+void open_quotes();
+void open_history();
+void open_settings();
+void open_apps();
 void show_info_toast();
 void show_app(pocket_app_id_t id);
-void exit_to_main();
+void go_back();
+void leave_muse();
 void launch_app(pocket_app_id_t id);
 
 // pocket_buttons.cpp
+controls_t current_controls();
 void input_task(void *);
 
 // pocket_status.cpp

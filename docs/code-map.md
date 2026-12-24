@@ -72,22 +72,23 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 166 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 316 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 276 | Reads six of the seven buttons and decides what each press does |
-| `pocket_actions.cpp` | 222 | What the presses do: toasts, quotes, captions, opening apps |
-| `pocket_screens.cpp` | 187 | What each screen shows |
-| `pocket_draw.cpp` | 173 | Drawing helpers: text, rectangles, art, footer |
-| `pocket_render.cpp` | 126 | Sends each frame to the panel; goes to sleep |
-| `button.c`, `.h` | 135 | The seventh button, Side Left: tap, double tap, 5-second hold |
+| `pocket_ui.h` | 205 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 336 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 392 | Reads the buttons and decides what each press does on the screen |
+| `pocket_actions.cpp` | 266 | What the presses do: toasts, quotes, captions, opening apps |
+| `pocket_screens.cpp` | 189 | What each screen shows |
+| `pocket_draw.cpp` | 201 | Drawing helpers: text, rectangles, art, icons, the button bar |
+| `pocket_render.cpp` | 136 | Sends each frame to the panel; goes to sleep |
+| `button.c`, `.h` | 135 | Side Left once more, for pairing and setup: tap, double tap, 5-second hold |
 | `led_status.h` | 60 | SDK display API, implemented in `pocket_status.cpp` |
-| `pocket.h` | 40 | Functions Pocket files and SDK files call on each other |
-| `pocket_apps.h` | 41 | Mini-app list and menu movement |
+| `pocket.h` | 43 | Functions Pocket files and SDK files call on each other |
+| `pocket_apps.h` | 43 | Mini-app list and menu movement |
+| `pocket_icons.h` | 446 | The icons, drawn as text |
 | `pocket_app_graphics.h` | 63 | Which art each app uses; when a caption triggers the wave |
 | `pocket_app_art.h` | 10862 | Generated art. Do not edit; change `gen_app_art.py` |
 | `pocket_quotes.h` | 54 | The quotes and the picker |
 | `pocket_caption_history.h` | 52 | The last 5 captions |
-| `pocket_pomodoro.h` | 107 | Timer logic |
+| `pocket_pomodoro.h` | 112 | Timer logic |
 | `pixel_font.c`, `.h` | 157 | The bitmap font |
 | `esp32/avatar/happy_anim.c`, `.h` | 74 | Neutral icon, shown until Muse sends a character |
 
@@ -96,9 +97,9 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | File | Lines | Job |
 | --- | --- | --- |
 | `config_store.c`, `.h` | 245 | Saved setup: Wi-Fi, device tokens, Muse address |
-| `pocket_recovery.c` | 91 | Held-Right startup path; checks and boots CrossPoint |
+| `pocket_recovery.c` | 91 | Startup path with Side Right held; checks and boots CrossPoint |
 
-Refresh rate and orientation are saved separately, by `load_settings` and `save_settings` in `pocket_status.cpp`.
+Refresh rate and hand are saved separately, by `load_settings` and `save_settings` in `pocket_status.cpp`.
 
 Build files in `esp32/main`: `CMakeLists.txt` (source list), `Kconfig.projbuild` (the project's own settings), `idf_component.yml` (external library versions).
 
@@ -108,11 +109,11 @@ Names shared between these files are declared in `pocket_ui.h`, inside `namespac
 
 | Job | File | Functions |
 | --- | --- | --- |
-| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_footer`, `draw_app_art`, `draw_wave_overlay`, `default_character` |
+| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_app_art`, `draw_wave_overlay`, `default_character` |
 | The screens | `pocket_screens.cpp` | `compose` draws every screen; `connection` picks the connection text |
 | Render task | `pocket_render.cpp` | `render_task`, `encode`, `notify`, `request_frame`, `await_frame`, `sleep_now` |
-| Actions | `pocket_actions.cpp` | `show_quote`, `show_older_caption`, `ask_muse`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `exit_to_main`, `activate_settings_row` |
-| Button handling | `pocket_buttons.cpp` | `input_task`, `on_bottom_tap`; `i2c_read` reads the battery gauge |
+| Actions | `pocket_actions.cpp` | `open_settings`, `open_apps`, `open_quotes`, `open_history`, `show_quote`, `show_caption`, `ask_muse`, `ask_again`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `go_back`, `leave_muse`, `activate_settings_row` |
+| Button handling | `pocket_buttons.cpp` | `current_controls` says what each button does on the current screen; `input_task`, `read_controls`, `control_for`; `i2c_read` reads the battery gauge |
 | Settings and hardware | `pocket_status.cpp` | `load_settings`, `save_settings`, `peripherals_init` |
 | API other files call | `pocket_status.cpp` | `led_status_*`, `pocket_set_status`, `pocket_toast`, `pocket_image_begin`, `pocket_image_complete`, `pocket_image_abort`, `pocket_local_boot_ready` |
 
@@ -145,7 +146,7 @@ If the reader is already set up, `app_run` joins saved Wi-Fi (`join_saved_networ
 11. `noise_control.cpp: noise_ctrl_task` → `run_session`: connect and register commands.
 12. `app.c: on_ws_control_status` → `led_status_set_state`: state becomes "Connected to Muse".
 
-The Info screen shows that text. The main screen's footer shows button hints once connected.
+The Info screen shows that text. The main screen shows the connection only until it is connected.
 
 ### Muse sends a caption or an image
 
@@ -169,9 +170,9 @@ Image, `display.draw_url`:
 
 ### Bottom Right to a new quote
 
-1. `pocket_buttons.cpp: input_task`: sees the button released.
-2. `pocket_buttons.cpp: on_bottom_tap`: on the main screen, Bottom Right means quote.
-3. `pocket_actions.cpp: show_quote` → `pocket_quotes.h: pocket_quote_next`: pick one.
+1. `pocket_buttons.cpp: input_task` → `read_controls`: sees the button released.
+2. `pocket_buttons.cpp: control_for` → `current_controls`: on the main screen, Bottom Right means `open_quotes`.
+3. `pocket_actions.cpp: open_quotes` → `pocket_quotes.h: pocket_quote_next`: pick one.
 4. `pocket_render.cpp: notify` → `render_task` → `pocket_screens.cpp: compose` → `pocket_render.cpp: encode` → panel driver.
 
 ## I want to change X
@@ -180,9 +181,10 @@ Image, `display.draw_url`:
 | --- | --- |
 | Text or layout of a screen | `pocket_screens.cpp: compose` |
 | Connection wording ("Connected to Muse") | `pocket_screens.cpp: connection` |
-| What a button does | Side Right, Power and every 3-second hold: `pocket_buttons.cpp: input_task`. Taps on the four bottom buttons: `pocket_buttons.cpp: on_bottom_tap`. Side Left: `app.c: on_button_short_press` and `on_button_long_press` |
+| What a button does | All but Power, taps and holds: `pocket_buttons.cpp: current_controls`, which also sets their icons. The long press that is Confirm: `keep_pressing`, same file. Power: `input_task`, same file. Pairing and setup with Side Left: `app.c: on_button_short_press` and `on_button_long_press` |
+| An icon | The picture: `pocket_icons.h`. Where it sits: `BACK_X` and its neighbours in `pocket_ui.h` |
 | What a settings row does | `pocket_actions.cpp: activate_settings_row` |
-| Refresh rate choices | `cadences` and the loop in `pocket_actions.cpp: activate_settings_row`, plus the check in `pocket_status.cpp: load_settings`. All three assume the same four values |
+| Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |
 | Pomodoro lengths | `pocket_pomodoro.h` |
 | App art | `esp32/tools/pocket/gen_app_art.py`, then run it to rewrite `pocket_app_art.h` |
@@ -198,13 +200,14 @@ Image, `display.draw_url`:
 
 ### Adding a mini-app
 
-1. `pocket_apps.h`: add the enum value and the list entry.
+1. `pocket_apps.h`: add the enum value and the list entry, in the same order. The entry names an icon from `pocket_icons.h`; to draw a new one, add its enum value and picture there, also in the same order.
 2. `gen_app_art.py`: add the art and regenerate `pocket_app_art.h`.
 3. `pocket_app_graphics.h`: add a case to `pocket_art_for_app`. Add it to `pocket_app_uses_main_layout` if it shows a graphic and caption.
 4. `pocket_actions.cpp`: add a case to `launch_app`.
-5. `test_pocket_visibility.py`: update the app and art counts. `test_simulator.py`: add it to `APPS`.
+5. `pocket_buttons.cpp`: add a case to `current_controls`. An app that only asks Muse something needs none; add its question to `question_for` in `pocket_actions.cpp` instead.
+6. `test_pocket_visibility.py`: update the app and art counts. `test_simulator.py`: add it to `APPS`, and its icons to `ButtonBar.SCREENS`.
 
-The Apps menu fits 8 rows, and there are 8 now. A ninth would touch the footer, so change the row spacing in `pocket_screens.cpp: compose` too.
+The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the message line and the icons, so change the row spacing in `pocket_screens.cpp: compose` too.
 
 ## Threads and the one lock
 
@@ -227,12 +230,12 @@ The Apps menu fits 8 rows, and there are 8 now. A ninth would touch the footer, 
 | `locked([&] { ... });` | Read or change state with no redraw. It returns what the body returns |
 | `Locked hold;` | Hold the lock until the end of the enclosing block |
 
-**Never call something that takes the lock from inside a locked block.** The lock is not recursive, so the task would wait for itself forever. These take it: `update` and `locked` themselves, everything in `pocket_actions.cpp`, `request_frame`, `await_frame`, `sleep_now`, and the API calls that touch screen state, such as `pocket_set_status`, `pocket_toast` and `led_status_set_state`.
+**Never call something that takes the lock from inside a locked block.** The lock is not recursive, so the task would wait for itself forever. These take it: `update` and `locked` themselves, everything in `pocket_actions.cpp`, `request_frame`, `await_frame`, `sleep_now`, and the API calls that touch screen state, such as `pocket_set_status`, `pocket_toast` and `led_status_set_state`. So does `save_settings`.
 
-`notify` and `save_settings` do not take it. To change state and then call something that takes the lock, finish the locked block first, as `show_older_caption` does.
+`notify` does not take it. `current_controls` does not either: call it with the lock held. To change state and then call something that takes the lock, finish the locked block first, as `activate_settings_row` does.
 
 Do not update the panel from a locked block or from another task. That is `render_task`'s job.
-`input_task` reads a few timer and toast fields without the lock. Do not copy that.
+`input_task` reads `pomodoro_ready` without the lock. Do not copy that.
 
 ## Checking a change without a reader
 

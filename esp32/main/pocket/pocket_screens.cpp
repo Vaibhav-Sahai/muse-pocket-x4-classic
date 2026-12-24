@@ -12,7 +12,7 @@ const char *connection(led_state_t s) {
     case LED_STATE_BLE_CONNECTED:
         return "Phone connected";
     case LED_STATE_PAIRING_CONFIRM_REQUIRED:
-        return "Press SIDE L to confirm";
+        return "Press left side button";
     case LED_STATE_WS_CONNECTED:
         return "Connected to Muse";
     case LED_STATE_WS_DISCONNECTED:
@@ -28,6 +28,24 @@ const char *connection(led_state_t s) {
     }
 }
 
+namespace {
+// The last thing on every screen: one line above the buttons. Pairing waits for a button, so
+// it is asked for wherever you are.
+void finish(const char *message) {
+    if (state == LED_STATE_PAIRING_CONFIRM_REQUIRED) {
+        message = connection(state);
+        draw_edge_arrow(false, SIDE_Y);
+    }
+    draw_notice(message);
+}
+
+// The lines around the selected row of a menu. They leave the edges to the side buttons.
+void draw_selection(int y, int height) {
+    rect(40, y, W - 80, 3, 0);
+    rect(40, y + height, W - 80, 3, 0);
+}
+} // namespace
+
 void compose() {
     memset(canvas, 255, W * H);
     char bat[20];
@@ -37,9 +55,11 @@ void compose() {
     if (sleeping) {
         centred("Sleeping", 62, 4);
         default_character();
-        centred("Press POWER to wake", 650, 2);
+        centred("Press power to wake", 650, 2);
+        draw_edge_arrow(true, POWER_Y);
         return;
     }
+    draw_controls(current_controls());
     if (current_view == VIEW_APPS) {
         centred("Apps", 52, 4);
         draw_app_art(POCKET_ART_LAUNCHER, (W - 220) / 2, 92, 220);
@@ -47,13 +67,13 @@ void compose() {
         for (size_t i = 0; i < pocket_app_count; ++i) {
             int y = 356 + (int)i * 46;
             if ((int)i == selected_app) {
-                rect(14, y, W - 28, 3, 0);
-                rect(14, y + 38, W - 28, 3, 0);
-                text(">", 22, y + 8, 3);
+                draw_selection(y, 38);
+                text(">", 48, y + 8, 3);
             }
-            text(pocket_apps[i].name, 48, y + 10, 2);
+            draw_icon(pocket_apps[i].icon, 78, y + 7, 2);
+            text(pocket_apps[i].name, 122, y + 12, 2);
         }
-        draw_footer("CONFIRM Open   BACK Exit", "BOTTOM L/R Move - SIDE R Next - POWER Open");
+        finish(nullptr);
         return;
     }
     if (current_view == VIEW_INFO) {
@@ -90,8 +110,7 @@ void compose() {
         snprintf(line, sizeof(line), "Recovery: %s",
                  recovery ? "CrossPoint ready" : "not verified");
         text(line, 48, 622, 2);
-        draw_footer("CONFIRM Ask Muse   BACK Apps",
-                    "BOTTOM R Quote - BOTTOM L History - POWER Ask Muse");
+        finish(nullptr);
         return;
     }
     if (current_view == VIEW_POMO) {
@@ -113,13 +132,7 @@ void compose() {
         snprintf(line, sizeof(line), "Focus %dm / Break %dm", pomodoro.focus_minutes,
                  pomodoro.break_minutes);
         centred(line, 500, 2);
-        const char *primary = pomodoro.phase == POCKET_POMO_IDLE     ? "CONFIRM Start   BACK Apps"
-                              : pomodoro.phase == POCKET_POMO_PAUSED ? "CONFIRM Resume   BACK Apps"
-                              : pomodoro.phase == POCKET_POMO_DONE   ? "CONFIRM Next   BACK Apps"
-                                                                     : "CONFIRM Pause   BACK Apps";
-        draw_footer(primary, pomodoro.phase == POCKET_POMO_IDLE
-                                 ? "BOTTOM R Focus length - BOTTOM L Reset - POWER Start"
-                                 : "BOTTOM L Reset - SIDE R Apps - POWER Pause/Resume");
+        finish(nullptr);
         return;
     }
     if (settings_open) {
@@ -127,32 +140,22 @@ void compose() {
         draw_app_art(POCKET_ART_SETTINGS, (W - 190) / 2, 92, 190);
         char rows[MENU_ROWS][64];
         snprintf(rows[ROW_REFRESH], 64, "Refresh: every %ds", cadence);
-        snprintf(rows[ROW_ORIENTATION], 64, "Orientation: %s", flipped ? "flipped" : "normal");
+        snprintf(rows[ROW_HAND], 64, "Hand: %s", left_handed ? "left" : "right");
         snprintf(rows[ROW_SLEEP], 64, "Sleep");
         snprintf(rows[ROW_RECOVERY], 64, "%s",
                  recovery ? "Return to CrossPoint" : "CrossPoint not verified");
-        snprintf(rows[ROW_BACK], 64, "Back to Muse");
+        const pocket_icon_t icons[MENU_ROWS] = {POCKET_ICON_AGAIN, POCKET_ICON_HAND,
+                                                POCKET_ICON_MOON, POCKET_ICON_LEAVE};
         for (int i = 0; i < MENU_ROWS; ++i) {
             int y = 306 + i * 72; // below the Settings graphic
             if (i == selected_row) {
-                rect(14, y, W - 28, 3, 0);
-                rect(14, y + 54, W - 28, 3, 0);
-                text(">", 22, y + 16, 3);
+                draw_selection(y, 54);
+                text(">", 48, y + 16, 3);
             }
-            text(rows[i], 48, y + 18, 2);
+            draw_icon(icons[i], 78, y + 14, 2);
+            text(rows[i], 122, y + 20, 2);
         }
-        if (selected_row == ROW_RECOVERY) {
-            draw_footer(recovery ? "Hold POWER Return to CrossPoint" : "CrossPoint not verified",
-                        "BOTTOM L/R Move - BACK Exit - CONFIRM Details");
-        } else if (selected_row == ROW_SLEEP) {
-            draw_footer("CONFIRM Sleep   BACK Exit", "BOTTOM L/R Move - SIDE R Next - POWER Sleep");
-        } else if (selected_row == ROW_BACK) {
-            draw_footer("CONFIRM Back to Muse   BACK Exit",
-                        "BOTTOM L/R Move - SIDE R Next - POWER Open");
-        } else {
-            draw_footer("CONFIRM Change   BACK Exit",
-                        "BOTTOM L/R Move - SIDE R Next - POWER Change");
-        }
+        finish(selected_row == ROW_RECOVERY && recovery ? "Hold to return to CrossPoint" : nullptr);
         return;
     }
     if (active_app >= 0) {
@@ -170,19 +173,17 @@ void compose() {
     if (active_app < 0 && esp_timer_get_time() < wave_until_us) {
         draw_wave_overlay();
     }
-    rect(24, 603, W - 48, 2, 0);
-    wrapped(status, 625);
-    if (active_app >= 0) {
-        const char *secondary = pocket_apps[active_app].id == POCKET_APP_QUOTES
-                                    ? "BOTTOM R Another quote - BOTTOM L History"
-                                : pocket_apps[active_app].id == POCKET_APP_HISTORY
-                                    ? "BOTTOM L Older caption - BOTTOM R Quote"
-                                    : "BOTTOM R Quote - BOTTOM L History";
-        draw_footer("BACK Character   CONFIRM Apps", secondary);
-    } else {
-        draw_footer(state == LED_STATE_WS_CONNECTED ? "CONFIRM Apps   BOTTOM R Quote"
-                                                    : connection(state),
-                    "BACK Settings - BOTTOM L History - Hold BACK CrossPoint");
+    rect(24, 594, W - 48, 2, 0);
+    wrapped(app_text[0] ? app_text : status, 609);
+    char line[48];
+    const char *message = nullptr;
+    if (active_app == POCKET_APP_HISTORY) {
+        snprintf(line, sizeof(line), "Caption %d of %d", caption_history.count - history_age,
+                 caption_history.count);
+        message = line;
+    } else if (active_app < 0 && state != LED_STATE_WS_CONNECTED) {
+        message = connection(state);
     }
+    finish(message);
 }
 } // namespace pocket_ui

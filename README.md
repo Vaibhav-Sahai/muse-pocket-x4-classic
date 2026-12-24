@@ -4,7 +4,7 @@
 
 Turn an **Xteink X4 Classic** e-reader into a small e-paper companion for your
 Muse. It shows your Muse's character, name and short status updates, with
-settings for refresh speed, orientation and sleep.
+settings for refresh speed, left or right hand and sleep.
 
 This is a community project built on the
 [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk).
@@ -47,8 +47,9 @@ repository contains source only; you do not need someone else's firmware file.
 ## What appears on the screen
 
 The top shows the Muse's name and battery level. The middle holds a **480×480**
-character image. Up to four lines of status text sit below it. Connection state
-and the settings shortcut appear at the bottom.
+character image. Up to four lines of status text sit below it. At the bottom, a small icon
+beside each button shows what it does. The connection state shows above the icons
+until the reader is connected.
 
 Your Muse sends the character and the captions; the firmware does not
 independently know what Muse is doing. The original neutral display icon stays
@@ -68,12 +69,15 @@ request to send a character and status to the display.
 
 ## Buttons
 
-Everything runs from the reader's seven buttons: Confirm opens the mini-apps,
-Bottom Right shows a quote and Back leads to Settings. The
-[button guide](docs/usage.md#what-each-button-does) lists every press.
+Everything runs from the reader's seven buttons. On the main screen, Confirm opens the
+mini-apps, Bottom Left shows past captions, Bottom Right shows a quote and Back opens
+Settings. Everywhere else, Back is one step back. The side buttons move up and down in
+menus, and a long press of the right one is Confirm (the left one, if you set the reader
+to left-handed). The [button guide](docs/usage.md#what-each-button-does) lists every press.
 
-To return to the e-reader, select **Return to CrossPoint** and hold Power for
-3 seconds. You can also hold **Right during startup**. See the
+To return to the e-reader, select **Return to CrossPoint** in Settings and hold
+**Confirm** for 3 seconds, or hold **Back** for 3 seconds on the main screen. You can
+also hold **Side Right during startup**. See the
 [recovery guide](docs/install.md#return-to-crosspoint) before updating.
 
 ## Current support

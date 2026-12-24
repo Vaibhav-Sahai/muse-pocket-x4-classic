@@ -10,8 +10,28 @@ extern "C" {
 namespace pocket_ui {
 namespace {
 int quote_index = -1; // last quote shown, -1 = none yet
-const int cadences[] = {2, 5, 15, 30};
 } // namespace
+
+// Which of the refresh choices is set. Call it with the lock held.
+int refresh_choice() {
+    for (int i = 0; i < CADENCES; ++i) {
+        if (cadence == cadences[i]) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+// The next longer or shorter refresh time; it stops at both ends.
+void step_refresh(int step) {
+    update([&] {
+        int choice = refresh_choice() + step;
+        if (choice >= 0 && choice < CADENCES) {
+            cadence = cadences[choice];
+        }
+    });
+    save_settings(); // after the unlock: a flash write is slow
+}
 
 void activate_settings_row() {
     bool go_to_sleep = false, settings_changed = false;
@@ -19,37 +39,19 @@ void activate_settings_row() {
         Locked hold;
         switch (selected_row) {
         case ROW_REFRESH:
-            for (int i = 0; i < 4; ++i) {
-                if (cadence == cadences[i]) {
-                    cadence = cadences[(i + 1) % 4];
-                    break;
-                }
-            }
+            cadence = cadences[(refresh_choice() + 1) % CADENCES];
             settings_changed = true;
             break;
-        case ROW_ORIENTATION:
-            flipped = !flipped;
-            force_full = true;
+        case ROW_HAND:
+            left_handed = !left_handed;
             settings_changed = true;
             break;
         case ROW_SLEEP:
             go_to_sleep = true;
             break;
         case ROW_RECOVERY: // Recovery requires a deliberate hold, never a tap.
-            snprintf(toast, sizeof(toast), "%s",
-                     recovery ? "Hold POWER to return to CrossPoint"
-                              : "CrossPoint not verified - cannot return");
+            snprintf(toast, sizeof(toast), "Hold for 3 seconds to return");
             toast_until_us = esp_timer_get_time() + TOAST_US;
-            break;
-        case ROW_BACK:
-            settings_open = false;
-            force_full = true;
-            if (pending_wave && !sleeping) {
-                pending_wave = false;
-                wave_until_us = esp_timer_get_time() + WAVE_US;
-                wave_phase = 0;
-                wave_phase_us = esp_timer_get_time();
-            }
             break;
         }
     }
@@ -77,77 +79,106 @@ void ask_muse(int kind) { // one of POCKET_ASK_STATUS ... POCKET_ASK_BRIEF
                                                     : "Already asked - give it a moment");
 }
 
-void show_quote() { // local, offline: cute/ironic reading quote as caption
+// What to ask Muse for in the apps that show its answer; -1 for the other apps.
+static int question_for(int app) {
+    switch (app) {
+    case POCKET_APP_STATUS:
+        return POCKET_ASK_STATUS;
+    case POCKET_APP_WEATHER:
+        return POCKET_ASK_WEATHER;
+    case POCKET_APP_BRIEF:
+        return POCKET_ASK_BRIEF;
+    default:
+        return -1;
+    }
+}
+
+void ask_again() {
+    int question = question_for(locked([&] { return active_app; }));
+    if (question >= 0) {
+        ask_muse(question);
+    }
+}
+
+// Local, offline: a cute/ironic reading quote in place of the caption.
+// step is +1 or -1 for the one after or before, 0 for any.
+void show_quote(int step) {
     update([&] {
-        active_app = POCKET_APP_QUOTES;
+        int count = (int)pocket_quote_count;
+        if (step == 0 || quote_index < 0) {
+            quote_index = pocket_quote_next(quote_index, esp_random());
+        } else {
+            quote_index = (quote_index + step + count) % count;
+        }
+        snprintf(app_text, sizeof(app_text), "%s", pocket_quotes[quote_index]);
         force_full = true;
-        quote_index = pocket_quote_next(quote_index, esp_random());
-        snprintf(status, sizeof(status), "%s", pocket_quotes[quote_index]);
-        history_age = 0; // Bottom Left still starts from the newest Muse caption
-        last_status_us = esp_timer_get_time();
     });
 }
 
-void show_older_caption() { // cycle newest -> older -> newest ...
-    int count, age = 0;
-    {
-        Locked hold;
-        count = caption_history.count;
-        if (count > 0) {
-            active_app = POCKET_APP_HISTORY;
-            force_full = true;
-            history_age = (history_age + 1) % count;
-            age = history_age;
-            const char *older = pocket_caption_history_get(&caption_history, age);
-            snprintf(status, sizeof(status), "%s", older ? older : "");
-            last_status_us = esp_timer_get_time();
+// The caption that many before the newest, in History.
+void show_caption(int age) {
+    update([&] {
+        const char *caption = pocket_caption_history_get(&caption_history, age);
+        if (!caption) {
+            return;
         }
-    }
-    if (count == 0) {
-        show_toast("No captions yet");
-        return;
-    }
-    char msg[48];
-    if (age == 0) {
-        snprintf(msg, sizeof(msg), "Latest caption");
-    } else {
-        snprintf(msg, sizeof(msg), "Caption %d of %d (older)", age + 1, count);
-    }
-    show_toast(msg);
+        history_age = age;
+        snprintf(app_text, sizeof(app_text), "%s", caption);
+        force_full = true;
+    });
 }
 
-void show_info_toast() { // battery, connection, caption freshness
+// The next four open a screen from the main one, so Back returns there.
+void open_quotes() {
+    show_app(POCKET_APP_QUOTES);
+    show_quote(0);
+}
+
+void open_history() { // at the caption before the one on the main screen
+    int count = locked([&] { return caption_history.count; });
+    if (count < 2) {
+        show_toast(count == 0 ? "No captions yet" : "No older captions yet");
+        return;
+    }
+    show_app(POCKET_APP_HISTORY);
+    show_caption(1);
+}
+
+void open_settings() {
+    update([&] {
+        settings_open = true;
+        selected_row = 0;
+        force_full = true;
+    });
+}
+
+void open_apps() {
+    update([&] {
+        current_view = VIEW_APPS;
+        force_full = true;
+    });
+}
+
+// Battery and connection. At most 37 characters, or it is drawn very small.
+void show_info_toast() {
     int bat;
     led_state_t s;
-    int64_t updated;
     {
         Locked hold;
         bat = battery;
         s = state;
-        updated = caption_updated_us;
     }
     char msg[64];
-    char age[24] = "";
-    if (updated > 0) {
-        int64_t mins = (esp_timer_get_time() - updated) / MINUTE_US;
-        if (mins < 1) {
-            snprintf(age, sizeof(age), " - caption just now");
-        } else if (mins < 60) {
-            snprintf(age, sizeof(age), " - caption %dm ago", (int)mins);
-        } else {
-            snprintf(age, sizeof(age), " - caption %dh ago", (int)(mins / 60));
-        }
-    }
     if (bat >= 0) {
-        snprintf(msg, sizeof(msg), "Battery %d%% - %s%s", bat, connection(s), age);
+        snprintf(msg, sizeof(msg), "Battery %d%%, %s", bat, connection(s));
     } else {
-        snprintf(msg, sizeof(msg), "Battery --%% - %s%s", connection(s), age);
+        snprintf(msg, sizeof(msg), "Battery --%%, %s", connection(s));
     }
     show_toast(msg);
 }
 
 // Show a main-layout app: its graphic fills the character canvas until
-// BACK returns to the character. Caption updates keep the graphic.
+// Back. Caption updates keep the graphic.
 // Does not ask for a redraw: the caller sets the text or toast next, and that does.
 // Asking here too would draw the whole screen once with the old text.
 void show_app(pocket_app_id_t id) {
@@ -158,14 +189,19 @@ void show_app(pocket_app_id_t id) {
     });
 }
 
-// Back to the character on the main screen; wave once if a caption
-// arrived while an app/view was up.
-void exit_to_main() {
+// One step back: to the Apps menu if this app was opened there, otherwise to the character.
+// Back at the character, wave once if a caption arrived in the meantime.
+void go_back() {
     update([&] {
-        current_view = VIEW_MAIN;
+        bool to_apps = back_to_apps;
+        back_to_apps = false;
+        settings_open = false;
+        current_view = to_apps ? VIEW_APPS : VIEW_MAIN;
         active_app = -1;
+        app_text[0] = 0;
+        history_age = 0;
         force_full = true;
-        if (pending_wave && !sleeping) {
+        if (!to_apps && pending_wave && !sleeping) {
             pending_wave = false;
             wave_until_us = esp_timer_get_time() + WAVE_US;
             wave_phase = 0;
@@ -174,28 +210,36 @@ void exit_to_main() {
     });
 }
 
+// To CrossPoint, if its image passed the check at start-up.
+void leave_muse() {
+    if (!locked([&] { return recovery; })) {
+        show_toast("CrossPoint is not verified");
+    } else if (!pocket_return_to_crosspoint()) { // it restarts the reader, so this is a failure
+        show_toast("Could not switch to CrossPoint");
+    }
+}
+
+// Opens an app from the Apps menu.
 void launch_app(pocket_app_id_t id) {
+    if (id == POCKET_APP_HISTORY && locked([&] { return caption_history.count; }) == 0) {
+        show_toast("No captions yet");
+        return;
+    }
+    locked([&] { back_to_apps = true; });
     switch (id) {
     case POCKET_APP_STATUS:
+    case POCKET_APP_WEATHER:
+    case POCKET_APP_BRIEF:
         show_app(id);
-        ask_muse(POCKET_ASK_STATUS);
+        ask_again();
         break;
     case POCKET_APP_QUOTES:
         show_app(id);
-        show_quote();
-        show_toast("BOTTOM R: another quote");
-        break;
-    case POCKET_APP_WEATHER:
-        show_app(id);
-        ask_muse(POCKET_ASK_WEATHER);
-        break;
-    case POCKET_APP_BRIEF:
-        show_app(id);
-        ask_muse(POCKET_ASK_BRIEF);
+        show_quote(0);
         break;
     case POCKET_APP_HISTORY:
         show_app(id);
-        show_older_caption();
+        show_caption(0);
         break;
     case POCKET_APP_POMODORO:
         update([&] {
@@ -204,25 +248,18 @@ void launch_app(pocket_app_id_t id) {
                 pomodoro_ready = true;
             }
             current_view = VIEW_POMO;
-            active_app = -1;
             force_full = true;
         });
         break;
     case POCKET_APP_INFO:
         update([&] {
             current_view = VIEW_INFO;
-            active_app = -1;
             force_full = true;
         });
         break;
     case POCKET_APP_SETTINGS:
-        update([&] {
-            current_view = VIEW_MAIN;
-            active_app = -1;
-            settings_open = true;
-            force_full = true;
-            selected_row = 0;
-        });
+        locked([&] { current_view = VIEW_MAIN; });
+        open_settings();
         break;
     }
 }
