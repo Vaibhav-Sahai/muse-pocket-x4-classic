@@ -112,12 +112,42 @@ class Glass(Simulated):
                 reader.press("confirm", wait=6)
                 while reader.state()["row"] != row:
                     reader.press("bottom_right", wait=2)
-                # Settings only needs a fast refresh.
-                self.assertEqual(full_redraws("confirm"), 0 if title == "Settings" else 1)
+                self.assertEqual(full_redraws("confirm"), 1)
                 if title == "Info": # its bottom buttons open Quotes and History
                     self.assertEqual(full_redraws("bottom_right"), 1)
                 while reader.state()["screen"] != "main":
                     reader.press("back", wait=6)
+
+    def test_old_words_and_screens_do_not_show_through(self):
+        reader = self.ready()
+        clean = self.ghosting(reader) # connecting replaced the title and the status
+        reader.press("confirm")
+        self.assertEqual(clean, self.ghosting(reader))
+        for button in ("back", "side_right"): # both open Settings
+            with self.subTest(settings_from=button):
+                while reader.state()["screen"] != "main":
+                    reader.press("back")
+                reader.press(button)
+                self.assertEqual(reader.state()["screen"], "settings")
+                self.assertEqual(self.ghosting(reader), clean)
+        while reader.state()["screen"] != "main":
+            reader.press("back")
+        reader.press("bottom_right")
+        reader.run(10)
+        reader.caption("It arrived while an app was open.")
+        reader.run(10)
+        self.assertEqual(self.ghosting(reader), clean)
+
+    def test_reconnecting_does_not_flash_the_screen(self):
+        reader = self.ready()
+        before = reader.state()
+        for link in ("offline", "online"):
+            reader.set("link", link)
+            reader.run(20)
+        after = reader.state()
+        self.assertEqual(after["connection"], "Connected to Muse")
+        self.assertEqual(after["full_refreshes"], before["full_refreshes"])
+        self.assertGreater(after["fast_refreshes"], before["fast_refreshes"])
 
     def test_glass_keeps_its_picture_without_power(self):
         with tempfile.TemporaryDirectory() as state_dir:

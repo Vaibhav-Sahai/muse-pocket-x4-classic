@@ -72,10 +72,11 @@ void render_task(void *) {
         compose();
         encode();
         bool changed = memcmp(frame, shown, FRAME) != 0;
-        bool full = force_full || refreshes >= 10;
+        // New words may not be on this screen; do not flash it for nothing.
+        bool full = force_full || refreshes >= 10 || (new_words && changed);
         bool go_to_sleep = sleeping;
         uint32_t ticket = requested_frame;
-        force_full = false;
+        force_full = new_words = false;
         xSemaphoreGive(lock_);
         if ((changed || full) && bus.healthy()) {
             panel->display(bus, frame, shown,

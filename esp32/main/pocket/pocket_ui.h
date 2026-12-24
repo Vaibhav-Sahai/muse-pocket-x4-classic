@@ -77,7 +77,9 @@ extern SemaphoreHandle_t lock_, image_done;
 extern TaskHandle_t renderer;
 extern uint8_t *canvas, *avatar, *frame, *shown;
 extern bool custom_avatar, settings_open, flipped, sleeping;
-extern bool recovery, force_full;
+extern bool recovery;
+extern bool force_full; // redraw everything now, with a full refresh
+extern bool new_words;  // the title or status changed: a fast refresh would leave the old one showing
 extern int selected_row, cadence, battery;
 extern int64_t last_status_us, last_draw_us;
 extern led_state_t state;

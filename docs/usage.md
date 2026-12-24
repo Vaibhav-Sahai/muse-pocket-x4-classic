@@ -140,8 +140,10 @@ button-only e-ink device:
 ![X4 Classic button flow](images/x4-classic-button-flow.png)
 
 The refresh setting spaces out connection and name changes on the character
-screen; a new caption does not wait for it. Image changes use a full
-refresh; the display also performs a full refresh after ten incremental updates.
+screen; a new caption does not wait for it. Opening a screen, a new image, name
+or caption use a full refresh, which flashes and leaves nothing of the old picture.
+Small changes (moving between rows, footer messages, reconnecting) use a fast one,
+which can leave a faint trace; after ten of those the display does a full refresh.
 
 ## Commands your Muse can call
 

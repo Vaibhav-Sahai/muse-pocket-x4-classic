@@ -23,7 +23,7 @@ SemaphoreHandle_t lock_, image_done;
 TaskHandle_t renderer;
 uint8_t *canvas, *avatar, *frame, *shown;
 bool custom_avatar = false, settings_open = false, flipped = false, sleeping = false;
-bool recovery = false, force_full = true;
+bool recovery = false, force_full = true, new_words = false;
 int selected_row = 0, cadence = 5, battery = -1;
 int64_t last_status_us = 0, last_draw_us = 0;
 led_state_t state = LED_STATE_BOOT;
@@ -187,6 +187,7 @@ extern "C" void led_status_set_state(led_state_t value) {
     update([&] {
         state = value;
         if (value == LED_STATE_WS_CONNECTED && !custom_status) {
+            new_words = new_words || strcmp(status, "Ready for your Muse") != 0;
             snprintf(status, sizeof(status), "Ready for your Muse");
         }
         last_status_us = esp_timer_get_time();
@@ -198,7 +199,10 @@ extern "C" void led_status_set_title(const char *value) {
         return;
     }
     update([&] {
+        char old[sizeof(title)];
+        memcpy(old, title, sizeof(old));
         snprintf(title, sizeof(title), "%s", value && *value ? value : "Muse Pocket");
+        new_words = new_words || strcmp(old, title) != 0;
         last_status_us = esp_timer_get_time();
     });
 }
@@ -209,6 +213,7 @@ extern "C" void pocket_set_status(const char *value) {
     }
     update([&] {
         custom_status = true;
+        new_words = true;
         snprintf(status, sizeof(status), "%s", value ? value : "");
         last_status_us = esp_timer_get_time();
         pocket_caption_history_push(&caption_history, status);
