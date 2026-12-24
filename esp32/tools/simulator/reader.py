@@ -310,7 +310,7 @@ class Reader:
         self.held.discard(button)
         self._command(f"pin {BUTTONS[button]} 0")
 
-    def press(self, button, seconds=0.15, wait=3):
+    def press(self, button, seconds=0.15, wait=5): # longer than any refresh
         self.hold(button)
         self.run(seconds)
         self.release(button)
