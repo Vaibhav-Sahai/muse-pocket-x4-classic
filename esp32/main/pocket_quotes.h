@@ -37,15 +37,18 @@ static const char *const pocket_quotes[] = {
     "It is raining. The book and I have plans.",
     "Hoot if you love a good plot twist.",
 };
-static const size_t pocket_quote_count =
-    sizeof(pocket_quotes) / sizeof(pocket_quotes[0]);
+static const size_t pocket_quote_count = sizeof(pocket_quotes) / sizeof(pocket_quotes[0]);
 
 // Pick the next quote index from a caller-supplied random value, never
 // repeating the current one. current < 0 means nothing shown yet.
 static inline int pocket_quote_next(int current, uint32_t random_value) {
     int count = (int)pocket_quote_count;
-    if (count <= 1) return 0;
+    if (count <= 1) {
+        return 0;
+    }
     int next = (int)(random_value % (uint32_t)count);
-    if (next == current) next = (next + 1) % count;
+    if (next == current) {
+        next = (next + 1) % count;
+    }
     return next;
 }

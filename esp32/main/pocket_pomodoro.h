@@ -42,7 +42,9 @@ static inline void pocket_pomodoro_confirm(pocket_pomodoro_t *p, int64_t now_ms)
     case POCKET_POMO_BREAK:
         p->resume_phase = p->phase;
         p->remaining_ms = p->ends_at_ms - now_ms;
-        if (p->remaining_ms < 0) p->remaining_ms = 0;
+        if (p->remaining_ms < 0) {
+            p->remaining_ms = 0;
+        }
         p->phase = POCKET_POMO_PAUSED;
         break;
     case POCKET_POMO_PAUSED:
@@ -71,7 +73,9 @@ static inline void pocket_pomodoro_reset(pocket_pomodoro_t *p) {
 
 // Bottom Right in IDLE: cycle focus length 5..60 in 5-minute steps.
 static inline void pocket_pomodoro_adjust(pocket_pomodoro_t *p) {
-    if (p->phase != POCKET_POMO_IDLE) return;
+    if (p->phase != POCKET_POMO_IDLE) {
+        return;
+    }
     p->focus_minutes = p->focus_minutes >= 60 ? 5 : p->focus_minutes + 5;
     p->remaining_ms = (int64_t)p->focus_minutes * 60000;
 }
@@ -89,13 +93,15 @@ static inline int pocket_pomodoro_tick(pocket_pomodoro_t *p, int64_t now_ms) {
 }
 
 // Whole minutes to show (ceil, so 24:30 remaining reads 25).
-static inline int pocket_pomodoro_display_minutes(const pocket_pomodoro_t *p,
-                                                  int64_t now_ms) {
+static inline int pocket_pomodoro_display_minutes(const pocket_pomodoro_t *p, int64_t now_ms) {
     int64_t remaining;
-    if (p->phase == POCKET_POMO_FOCUS || p->phase == POCKET_POMO_BREAK)
+    if (p->phase == POCKET_POMO_FOCUS || p->phase == POCKET_POMO_BREAK) {
         remaining = p->ends_at_ms - now_ms;
-    else
+    } else {
         remaining = p->remaining_ms;
-    if (remaining <= 0) return 0;
+    }
+    if (remaining <= 0) {
+        return 0;
+    }
     return (int)((remaining + 59999) / 60000);
 }

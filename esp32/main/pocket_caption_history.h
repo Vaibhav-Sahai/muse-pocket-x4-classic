@@ -20,25 +20,33 @@ static inline void pocket_caption_history_init(pocket_caption_history_t *h) {
 }
 
 // Push a caption; consecutive duplicates are ignored.
-static inline void pocket_caption_history_push(pocket_caption_history_t *h,
-                                               const char *text) {
-    if (!text || !text[0]) return;
-    if (h->count > 0 && strcmp(h->entries[h->head], text) == 0) return;
-    h->head = h->count == 0
-                  ? 0
-                  : (h->head + 1) % POCKET_CAPTION_HISTORY_SIZE;
+static inline void pocket_caption_history_push(pocket_caption_history_t *h, const char *text) {
+    if (!text || !text[0]) {
+        return;
+    }
+    if (h->count > 0 && strcmp(h->entries[h->head], text) == 0) {
+        return;
+    }
+    h->head = h->count == 0 ? 0 : (h->head + 1) % POCKET_CAPTION_HISTORY_SIZE;
     size_t len = strlen(text);
-    if (len > POCKET_CAPTION_MAX - 1) len = POCKET_CAPTION_MAX - 1;
+    if (len > POCKET_CAPTION_MAX - 1) {
+        len = POCKET_CAPTION_MAX - 1;
+    }
     memcpy(h->entries[h->head], text, len);
     h->entries[h->head][len] = '\0';
-    if (h->count < POCKET_CAPTION_HISTORY_SIZE) h->count++;
+    if (h->count < POCKET_CAPTION_HISTORY_SIZE) {
+        h->count++;
+    }
 }
 
 // age 0 = newest, 1 = previous, ... Returns NULL when out of range.
-static inline const char *pocket_caption_history_get(
-    const pocket_caption_history_t *h, int age) {
-    if (age < 0 || age >= h->count) return NULL;
+static inline const char *pocket_caption_history_get(const pocket_caption_history_t *h, int age) {
+    if (age < 0 || age >= h->count) {
+        return NULL;
+    }
     int idx = (h->head - age) % POCKET_CAPTION_HISTORY_SIZE;
-    if (idx < 0) idx += POCKET_CAPTION_HISTORY_SIZE;
+    if (idx < 0) {
+        idx += POCKET_CAPTION_HISTORY_SIZE;
+    }
     return h->entries[idx];
 }

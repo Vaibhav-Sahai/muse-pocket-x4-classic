@@ -16,14 +16,22 @@
 // Graphic for a mini-app; every app has one, in registry order.
 static inline pocket_art_id_t pocket_art_for_app(pocket_app_id_t app) {
     switch (app) {
-    case POCKET_APP_STATUS:   return POCKET_ART_STATUS;
-    case POCKET_APP_QUOTES:   return POCKET_ART_QUOTES;
-    case POCKET_APP_WEATHER:  return POCKET_ART_WEATHER;
-    case POCKET_APP_BRIEF:    return POCKET_ART_BRIEF;
-    case POCKET_APP_HISTORY:  return POCKET_ART_HISTORY;
-    case POCKET_APP_POMODORO: return POCKET_ART_POMODORO;
-    case POCKET_APP_INFO:     return POCKET_ART_INFO;
-    case POCKET_APP_SETTINGS: return POCKET_ART_SETTINGS;
+    case POCKET_APP_STATUS:
+        return POCKET_ART_STATUS;
+    case POCKET_APP_QUOTES:
+        return POCKET_ART_QUOTES;
+    case POCKET_APP_WEATHER:
+        return POCKET_ART_WEATHER;
+    case POCKET_APP_BRIEF:
+        return POCKET_ART_BRIEF;
+    case POCKET_APP_HISTORY:
+        return POCKET_ART_HISTORY;
+    case POCKET_APP_POMODORO:
+        return POCKET_ART_POMODORO;
+    case POCKET_APP_INFO:
+        return POCKET_ART_INFO;
+    case POCKET_APP_SETTINGS:
+        return POCKET_ART_SETTINGS;
     }
     return POCKET_ART_LAUNCHER;
 }
@@ -32,9 +40,8 @@ static inline pocket_art_id_t pocket_art_for_app(pocket_app_id_t app) {
 // Pomodoro/Info/Settings/launcher are full-screen views that show their
 // graphic scaled above their content instead.
 static inline bool pocket_app_uses_main_layout(pocket_app_id_t app) {
-    return app == POCKET_APP_STATUS || app == POCKET_APP_QUOTES ||
-           app == POCKET_APP_WEATHER || app == POCKET_APP_BRIEF ||
-           app == POCKET_APP_HISTORY;
+    return app == POCKET_APP_STATUS || app == POCKET_APP_QUOTES || app == POCKET_APP_WEATHER ||
+           app == POCKET_APP_BRIEF || app == POCKET_APP_HISTORY;
 }
 
 typedef enum {
@@ -44,10 +51,13 @@ typedef enum {
 } pocket_wave_t;
 
 // Decide what a newly arrived Muse caption does about waving.
-static inline pocket_wave_t pocket_wave_on_caption(bool sleeping,
-                                                   bool on_main_screen,
+static inline pocket_wave_t pocket_wave_on_caption(bool sleeping, bool on_main_screen,
                                                    bool app_active) {
-    if (sleeping) return POCKET_WAVE_NONE;
-    if (on_main_screen && !app_active) return POCKET_WAVE_NOW;
+    if (sleeping) {
+        return POCKET_WAVE_NONE;
+    }
+    if (on_main_screen && !app_active) {
+        return POCKET_WAVE_NOW;
+    }
     return POCKET_WAVE_PENDING;
 }
