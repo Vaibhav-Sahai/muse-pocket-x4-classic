@@ -98,8 +98,8 @@ void show_older_caption() { // cycle newest -> older -> newest ...
             force_full = true;
             history_age = (history_age + 1) % count;
             age = history_age;
-            snprintf(status, sizeof(status), "%s",
-                     pocket_caption_history_get(&caption_history, history_age));
+            const char *older = pocket_caption_history_get(&caption_history, age);
+            snprintf(status, sizeof(status), "%s", older ? older : "");
             last_status_us = esp_timer_get_time();
         }
     }
