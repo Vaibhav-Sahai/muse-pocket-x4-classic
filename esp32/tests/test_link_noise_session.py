@@ -81,6 +81,15 @@ class LinkNoiseSessionTest(unittest.TestCase):
             )
             self.assertEqual(ran.returncode, 0, msg=ran.stdout + ran.stderr)
 
+    def test_upgrade_failures_never_log_response_bytes(self) -> None:
+        # Upgrade response headers can carry tokens or edge internals. Only the
+        # 3-digit status may be logged; any %.*s in this file would be printing
+        # bytes off the wire.
+        control = NOISE_C.read_text()
+        self.assertIn("upgrade rejected: status %.3s", control)
+        self.assertIn("upgrade response too large: status %.3s", control)
+        self.assertNotIn("%.*s", control)
+
     def test_generation_helpers(self) -> None:
         self.compile_and_run_harness(
             "CC",
