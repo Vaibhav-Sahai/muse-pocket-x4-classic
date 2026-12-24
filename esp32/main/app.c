@@ -38,8 +38,6 @@
 #include "esp_partition.h"
 #include "esp_efuse.h"
 
-#include "lwip/ip4_addr.h"
-
 #include "identity.h"
 #include "config_store.h"
 #include "wifi_mgr.h"
@@ -51,12 +49,9 @@
 #include "vm_connect.h"
 #include "noise_control.h"
 #include "image_fetch.h"
-#include "noise_tunnel.h"
 #include "led_status.h"
 #include "pocket.h"
 #include "button.h"
-#include "tunnel_netif.h"
-#include "net_discovery.h"
 #include "ota.h"
 #include "link_pairing.h"
 #define WIFI_WITHOUT_PAIRING 0
@@ -92,11 +87,6 @@ static const char *HEARTBEAT_TAG = "link.heartbeat";
 // The control WS is the recovery channel — if a new image can't reach it,
 // no future device.ota could repair the device, so rolling back is correct.
 #define OTA_VERIFY_TIMEOUT_US (300LL * 1000000LL)
-
-// Static IPs for the raw L3 tunnel. ESP side hosts .1; VM side .2.
-#define TUNNEL_IP_ESP   "10.42.0.1"
-#define TUNNEL_NETMASK  "255.255.255.0"
-#define TUNNEL_GATEWAY  "10.42.0.2"
 
 // Ownership-neutral gate for operations that can replace or erase setup state.
 // Remote control reserves it in the command task and releases it from a worker,
@@ -135,7 +125,6 @@ static char s_ui_ble[40]    = "idle";
 static char s_ui_wifi[48]   = "down";
 static char s_ui_vm[48]     = "--";
 static char s_ui_ws[16]     = "down";
-static char s_ui_raw[16]    = "down";
 static char s_ui_status[48] = "boot";
 
 static void ui_set_status(const char *s) {
@@ -213,23 +202,6 @@ static void heap_snapshot(const char *label);
 static void confirmed_idle_timeout_task(void *arg);
 
 // ---- Helpers ---------------------------------------------------------------
-
-// Lazy-creates the tunnel netif on first raw tunnel connect. Idempotent.
-static void tunnel_ensure_started(void) {
-#if CONFIG_HOMEHUB_TUNNEL
-    static bool s_tunnel_started = false;
-    if (s_tunnel_started) return;
-    ip4_addr_t ip, mask, gw;
-    ip4addr_aton(TUNNEL_IP_ESP, &ip);
-    ip4addr_aton(TUNNEL_NETMASK, &mask);
-    ip4addr_aton(TUNNEL_GATEWAY, &gw);
-    if (tunnel_netif_start(&ip, &mask, &gw)) {
-        s_tunnel_started = true;
-    } else {
-        ESP_LOGE(TAG, "tunnel netif failed to start");
-    }
-#endif
-}
 
 // Deliberately does NOT touch s_vm_auth_refusals. This runs whenever a pair is
 // stored, including the 200-with-a-dead-token case, so resetting the refusal
@@ -527,12 +499,8 @@ static void remember_joined_wifi(const char *ssid, const char *password) {
 }
 
 static void disconnect_vm_transports(void) {
-    // The tunnel is multiplexed on the control session; disconnecting the
-    // control channel tears down both.
     noise_ctrl_disconnect();
-    tunnel_netif_set_link(false);
     strcpy(s_ui_ws, "down");
-    strcpy(s_ui_raw, "down");
 }
 
 static bool clear_setup_credentials(void) {
@@ -965,8 +933,6 @@ static bool connect_vm_target(const vm_info_t *target) {
         return false;
     }
     ESP_LOGI(TAG, "connecting to VM %s", vm_id);
-    // The data-plane tunnel is multiplexed on the control session (stream 2);
-    // no separate connection to start here.
     return true;
 }
 
@@ -1022,10 +988,10 @@ static void vm_auth_refresh_task(void *arg) {
         }
     }
 
-    ESP_LOGI(TAG, "refreshing VM credentials after tunnel auth rejection");
+    ESP_LOGI(TAG, "refreshing VM credentials after auth rejection");
     if (wifi_mgr_is_connected() && config_is_provisioned()) {
         if (!connect_preferred_vm_with_gate_held(0)) {
-            ESP_LOGW(TAG, "VM credential refresh failed after tunnel auth rejection");
+            ESP_LOGW(TAG, "VM credential refresh failed after auth rejection");
         }
     } else {
         ESP_LOGW(TAG, "cannot refresh VM credentials without WiFi and pairing");
@@ -1433,36 +1399,6 @@ static void on_ble_ota(const char *url, bool force) {
     ota_start(url, force, ble_ota_status, NULL);
 }
 
-#if CONFIG_HOMEHUB_TUNNEL
-// ---- Network discovery task ------------------------------------------------
-
-typedef struct {
-    noise_ctrl_session_generation_t session_generation;
-    char request_id[64];
-    cJSON *params;
-} discover_task_args_t;
-
-static void discover_task(void *arg) {
-    discover_task_args_t *args = (discover_task_args_t *)arg;
-    ESP_LOGI(TAG, "starting network discovery scan");
-    cJSON *result = net_discovery_run(args->params);
-    if (result) {
-        cJSON *wrapper = cJSON_CreateObject();
-        if (!wrapper || !cJSON_AddBoolToObject(wrapper, "ok", true)
-            || !cJSON_AddItemToObject(wrapper, "payload", result)) {
-            cJSON_Delete(wrapper);
-            cJSON_Delete(result);
-        } else {
-            noise_ctrl_send_command_result(
-                args->session_generation, args->request_id, wrapper);
-        }
-    }
-    if (args->params) cJSON_Delete(args->params);
-    free(args);
-    stack_monitor_record(NULL);
-    vTaskDelete(NULL);
-}
-#endif
 
 // ---- Image download ----------------------------------------------------------
 
@@ -1762,24 +1698,6 @@ static cJSON *on_ws_command(
     if (strcmp(command, "device.unpair") == 0) {
         return queue_ws_control(WS_CONTROL_UNPAIR, NULL);
     }
-#if CONFIG_HOMEHUB_TUNNEL
-    if (strcmp(command, "device.discover") == 0) {
-        discover_task_args_t *args = calloc(1, sizeof(*args));
-        if (!args) return command_error("out_of_memory", "failed to allocate");
-        args->session_generation = session_generation;
-        strncpy(args->request_id, request_id, sizeof(args->request_id) - 1);
-        args->params = params ? cJSON_Duplicate(params, 1) : NULL;
-        if (xTaskCreate(discover_task, "discover", 8192, args, 4, NULL)
-            != pdPASS) {
-            if (args->params) cJSON_Delete(args->params);
-            free(args);
-            return command_error("out_of_memory", "failed to start task");
-        }
-        cJSON *async = cJSON_CreateObject();
-        cJSON_AddBoolToObject(async, "_async", true);
-        return async;
-    }
-#endif
 
     char msg[128];
     snprintf(msg, sizeof(msg), "unsupported command: %s", command);
@@ -2004,25 +1922,12 @@ static void on_ws_control_status(const char *status) {
     if (strcmp(status, "ws_connected") == 0) {
         strcpy(s_ui_ws, "up");
         ESP_LOGI(TAG, "control WebSocket connected");
-#if CONFIG_HOMEHUB_TUNNEL
-        // Control is up, but the data-plane tunnel (multiplexed stream 2) opens
-        // separately and can be reset/rejected independently — so DON'T claim
-        // it's up here. Show "tunnel connecting" (yellow); the heartbeat drives
-        // the LED green only once noise_tunnel_is_connected() is actually true.
-        led_status_set_state(LED_STATE_VM_OK);
-#else
-        // No tunnel on this build: the control session is the whole connection.
+        // The control session is the whole connection to Muse.
         led_status_set_state(LED_STATE_WS_CONNECTED);
-#endif
-        // Bring up the L3 netif (idempotent; enables NAPT). Link state is
-        // reconciled with the real tunnel status in the heartbeat.
-        tunnel_ensure_started();
     } else if (strcmp(status, "ws_disconnected") == 0) {
         strcpy(s_ui_ws, "down");
-        strcpy(s_ui_raw, "down");
         ESP_LOGI(TAG, "control WebSocket disconnected");
         led_status_set_state(LED_STATE_WS_DISCONNECTED);
-        tunnel_netif_set_link(false);
     } else if (strcmp(status, "ws_unpaired") == 0) {
         strcpy(s_ui_ws, "down");
         ESP_LOGW(TAG, "server sent node.unpaired — clearing credentials and restarting");
@@ -2037,9 +1942,7 @@ static void on_ws_control_status(const char *status) {
     } else if (strcmp(status, "ws_auth_failed") == 0
                || strcmp(status, "ws_refresh_needed") == 0) {
         strcpy(s_ui_ws, "down");
-        strcpy(s_ui_raw, "down");
         led_status_set_state(LED_STATE_WS_DISCONNECTED);
-        tunnel_netif_set_link(false);
         ESP_LOGW(TAG, "control WebSocket needs fresh VM credentials: %s", status);
         schedule_vm_auth_refresh();
     }
@@ -2268,13 +2171,12 @@ void app_run(void) {
     }
 
     // Dev override: CONFIG_HOMEHUB_WIFI_SSID lets us skip BLE provisioning
-    // entirely so we can iterate on tunnel throughput without re-pairing
-    // each flash. When set, we connect to the override SSID and try to
-    // bring up the tunnel using whatever device token pair is in NVS. If no
-    // override is set, check NVS for previously-provisioned creds (the
-    // provision action stores ssid/password/access_token there). If those
-    // are present, reconnect automatically — the user shouldn't have to
-    // re-pair via BLE after every flash.
+    // entirely, without re-pairing each flash. When set, we connect to the
+    // override SSID and try to reach Muse using whatever device token pair
+    // is in NVS. If no override is set, check NVS for previously-provisioned
+    // creds (the provision action stores ssid/password/access_token there).
+    // If those are present, reconnect automatically — the user shouldn't
+    // have to re-pair via BLE after every flash.
     const char *ovr_ssid = CONFIG_HOMEHUB_WIFI_SSID;
     const char *ovr_pwd  = CONFIG_HOMEHUB_WIFI_PASSWORD;
 
@@ -2355,7 +2257,6 @@ void app_run(void) {
 
     // Heartbeat: log full state every 5 s so we can tell where we're stuck.
     stack_monitor_t stack = STACK_MONITOR_INIT;
-    tunnel_stats_t prev_tun = {0};
     while (1) {
         if (atomic_exchange_explicit(&s_setup_reset_pending, false,
                                      memory_order_acq_rel)) {
@@ -2379,51 +2280,23 @@ void app_run(void) {
             operation_gate_give();
         }
 
-        // Reconcile the data-plane view with the tunnel's real state. The tunnel
-        // stream opens/resets independently of the control session, so the LED
-        // and s_ui_raw must track noise_tunnel_is_connected() rather than the
-        // ws_connected event. Only touch the LED while control is up, so we
-        // don't stomp WiFi/BLE/error states during setup or reconnect.
-        if (noise_ctrl_is_connected()) {
-            bool tun_up = noise_tunnel_is_connected();
-            bool was_up = strcmp(s_ui_raw, "up") == 0;
-            if (tun_up != was_up) {
-                strcpy(s_ui_raw, tun_up ? "up" : "down");
-                tunnel_netif_set_link(tun_up);
-                // Green when the tunnel is truly live; yellow (VM_OK =
-                // "tunnel connecting") while control is up but tunnel is down.
-                led_status_set_state(tun_up ? LED_STATE_WS_CONNECTED
-                                            : LED_STATE_VM_OK);
-            }
-        }
-
         size_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         size_t largest_int = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
         size_t free_dma = heap_caps_get_free_size(MALLOC_CAP_DMA);
         size_t largest_dma = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
         size_t free_psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        tunnel_stats_t tun;
-        tunnel_netif_get_stats(&tun);
-        ESP_LOGI(HEARTBEAT_TAG, "hb t=%llds setup=%s wifi=%s ws=%s raw=%s ble=%s "
-                       "int=%uK/%uK dma=%uK/%uK psram=%uK "
-                       "tun rx+%lu/%luB tx+%lu/%luB drop+%lu",
+        ESP_LOGI(HEARTBEAT_TAG, "hb t=%llds setup=%s wifi=%s ws=%s ble=%s "
+                       "int=%uK/%uK dma=%uK/%uK psram=%uK",
                  esp_timer_get_time() / 1000000,
                  s_setup_stage,
                  wifi_mgr_is_connected() ? "up" : "down",
                  noise_ctrl_is_connected() ? "up" : "down",
-                 noise_tunnel_is_connected() ? "up" : "down",
                  s_ui_ble,
                  (unsigned)(free_int / 1024),
                  (unsigned)(largest_int / 1024),
                  (unsigned)(free_dma / 1024),
                  (unsigned)(largest_dma / 1024),
-                 (unsigned)(free_psram / 1024),
-                 (unsigned long)(tun.rx_pkts - prev_tun.rx_pkts),
-                 (unsigned long)(tun.rx_bytes - prev_tun.rx_bytes),
-                 (unsigned long)(tun.tx_pkts - prev_tun.tx_pkts),
-                 (unsigned long)(tun.tx_bytes - prev_tun.tx_bytes),
-                 (unsigned long)(tun.tx_dropped - prev_tun.tx_dropped));
-        prev_tun = tun;
+                 (unsigned)(free_psram / 1024));
         stack_monitor_record(&stack);
         vTaskDelay(pdMS_TO_TICKS(5000));
     }

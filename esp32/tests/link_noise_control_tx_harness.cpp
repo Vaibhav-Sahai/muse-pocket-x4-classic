@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -26,120 +25,26 @@
 #include <vector>
 #include "link_noise_control_test_support.h"
 
-// SDK doubles; the included production .cpp has only SDK includes removed.
-using UBaseType_t = unsigned;
+// SDK doubles; the included production code has only SDK includes removed.
 constexpr int pdTRUE = 1, pdFALSE = 0;
-constexpr int MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2, MALLOC_CAP_DMA = 4;
-struct Queue { unsigned capacity; std::deque<void *> items; };
-using QueueHandle_t = Queue *;
-static std::vector<Queue *> queues;
-static std::vector<void *> allocations;
+constexpr int MALLOC_CAP_DMA = 4;
 static size_t dma_free = 64 * 1024, dma_largest = 20 * 1024;
-static unsigned free_reads, largest_reads;
 static uint64_t now_us;
-static std::vector<std::string> logs;
 
-static QueueHandle_t xQueueCreate(unsigned capacity, unsigned item_size) {
-    assert(item_size == sizeof(void *));
-    auto *q = new Queue{capacity, {}};
-    queues.push_back(q);
-    return q;
-}
-static int xQueueSend(QueueHandle_t q, const void *item, int wait) {
-    assert(wait == 0);
-    if (q->items.size() == q->capacity) return pdFALSE;
-    void *value;
-    std::memcpy(&value, item, sizeof(value));
-    q->items.push_back(value);
-    return pdTRUE;
-}
-static int xQueueReceive(QueueHandle_t q, void *item, int wait) {
-    assert(wait == 0);
-    if (q->items.empty()) return pdFALSE;
-    void *value = q->items.front();
-    std::memcpy(item, &value, sizeof(value));
-    q->items.pop_front();
-    return pdTRUE;
-}
-static UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q) {
-    return static_cast<unsigned>(q->items.size());
-}
-static void *heap_caps_malloc(size_t size, int caps) {
-    assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    void *p = malloc(size);
-    assert(p);
-    allocations.push_back(p);
-    return p;
-}
 static size_t heap_caps_get_free_size(int caps) {
     assert(caps == MALLOC_CAP_DMA);
-    ++free_reads;
     return dma_free;
 }
 static size_t heap_caps_get_largest_free_block(int caps) {
     assert(caps == MALLOC_CAP_DMA);
-    ++largest_reads;
     return dma_largest;
 }
 static uint64_t esp_timer_get_time() { return now_us; }
-static void log_message(const char *, const char *fmt, ...) {
-    char buf[256];
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    logs.emplace_back(buf);
-}
+static const char *TAG = "test";
+static void log_message(const char *, const char *, ...) {}
 #define ESP_LOGE log_message
 #define ESP_LOGW log_message
 #define ESP_LOGI log_message
-#include "noise_tunnel.inc"
-
-static std::vector<uint8_t> sent;
-static bool exhaust_after_send, fail_send, refill, fail_open;
-static bool session_alive = true;
-static unsigned pings;
-static bool open_stream(void *) {
-    if (fail_open) { session_alive = false; poison_noise_session(); }
-    return !fail_open;
-}
-static bool send_body(void *, const uint8_t *data, size_t len) {
-    assert(len == 1);
-    if (*data == 0) {
-        ++pings;
-        if (fail_send) { session_alive = false; poison_noise_session(); }
-        return !fail_send;
-    }
-    sent.push_back(*data);
-    if (refill) {
-        const uint8_t next = 42;
-        assert(noise_tunnel_send_packet(&next, 1));
-    }
-    if (exhaust_after_send || fail_send) {
-        dma_free = 123;
-        dma_largest = 64;
-    }
-    if (fail_send) { session_alive = false; poison_noise_session(); }
-    return !fail_send;
-}
-static const noise_tunnel_emit_t emit = {nullptr, open_stream, send_body};
-static void enqueue(uint8_t value) {
-    assert(noise_tunnel_send_packet(&value, 1));
-}
-static void reopen() {
-    noise_tunnel_on_session_down();
-    session_alive = true;
-    reset_noise_session();
-    fail_open = false;
-    pings = 0;
-    assert(noise_tunnel_on_session_up(&emit));
-    dma_free = 64 * 1024;
-    dma_largest = 20 * 1024;
-    exhaust_after_send = fail_send = refill = false;
-    sent.clear();
-    logs.clear();
-    free_reads = largest_reads = 0;
-}
 
 // Compile the actual sender, flush, queue dispatch, keepalive and cleanup.
 // Only SDK/JSON/I/O and crypto boundaries are doubled.
@@ -237,11 +142,8 @@ static void stack_monitor_poll(void *) { ++stack_polls; }
 static void req_end_all() {}
 #define ESP_LOGD log_message
 #define KEEPALIVE_INTERVAL_MS 60000
-static bool control_tx_turn(bool tunnel_opened = true,
-                            noise_ctrl_session_generation_t session_generation = 1) {
+static bool control_tx_turn(noise_ctrl_session_generation_t session_generation = 1) {
     ClientSession &session = *noise_session;
-    const auto tun_emit = emit;
-    const bool s_register_acked = true;
     esp_tls_t *tls = nullptr;
     void *stack = nullptr;
     bool error = false, did = false;
@@ -273,7 +175,9 @@ static std::vector<uint8_t> old_wire_bytes(const std::string &json) {
 static void reset_control() {
     cleanup_control();
     drain_stale_results();
-    reopen();
+    reset_noise_session();
+    dma_free = 64 * 1024;
+    dma_largest = 20 * 1024;
     control_bytes.clear(); chunk_sizes.clear(); chunk_ends.clear();
     result_receives = serializations = json_deletes = 0;
     sender_allocations = retained_frees = 0; sender_copied = 0;
@@ -290,7 +194,7 @@ static std::string payload(size_t len) {
     return json;
 }
 static void test_control_stream() {
-    // Empty, prefix boundary, exact chunks, today's and future discovery sizes.
+    // Empty, prefix boundary, exact chunks, and results far larger than one chunk.
     for (size_t len : {0u, 1u, 8187u, 8188u, 8189u, 8192u, 16380u,
                        16384u, 30000u, 256u * 1024u}) {
         for (bool end_body : {false, true}) {
@@ -324,8 +228,8 @@ static void test_control_stream() {
 }
 static void test_control_pressure() {
     reset_control();
-    const std::string discovery = payload(256 * 1024);
-    queue_result(discovery); queue_result("second");
+    const std::string large = payload(256 * 1024);
+    queue_result(large); queue_result("second");
     dma_free = 16 * 1024 - 1;
     assert(!control_tx_turn());
     assert(result_queue.size() == 2 && result_receives == 0 && serializations == 0);
@@ -346,23 +250,21 @@ static void test_control_pressure() {
     assert(!control_tx_turn());
     assert(chunk_sizes.size() == 1 && control_tx.json_offset == 8188);
     assert(control_tx.prefix_sent && crypto.seals == 1);
-    // Between chunks the actual tunnel pump/tick, WS keepalive and loop delay
-    // still execute. A pressure-only turn must not refresh TX activity.
-    enqueue(77);
-    now_us += 60000000;
-    const uint8_t pong = 0;
-    assert(!control_tx_turn());
-    assert(sent == std::vector<uint8_t>{77} && pings == 0);
-    // The infrequent tunnel ping now defers under the same fragmentation;
-    // batches still use total-free only, and WS keepalives do not seal.
-    assert(chunk_sizes.size() == 1 && control_tx.json_offset == 8188);
-    now_us += 60000000;
-    noise_tunnel_on_inbound(&pong, 1);
-    assert(!control_tx_turn(false));
-    assert(ws_pings == 1);
+    // Between chunks the WS keepalive and loop delay still execute. A
+    // pressure-only turn must not refresh TX activity: the keepalive is still
+    // due 60 s after the last chunk that was really sent. WS keepalives do
+    // not seal.
+    now_us += 60000000 - 1;
     unsigned old_delays = delays;
     assert(!control_tx_turn());
-    assert(delays == old_delays + 1 && stack_polls > 0);
+    assert(ws_pings == 0 && delays == old_delays + 1 && stack_polls > 0);
+    ++now_us;
+    assert(!control_tx_turn());
+    assert(ws_pings == 1 && crypto.seals == 1);
+    assert(chunk_sizes.size() == 1 && control_tx.json_offset == 8188);
+    old_delays = delays;
+    assert(!control_tx_turn());
+    assert(delays == old_delays + 1);
     assert(chunk_sizes.size() == 1 && control_tx.json_offset == 8188);
     assert(result_receives == 1 && serializations == 1 && retained_frees == 0);
 
@@ -377,11 +279,11 @@ static void test_control_pressure() {
             assert(chunk_sizes.size() == before + 1);
         }
     }
-    assert(control_bytes == old_wire_bytes(discovery));
+    assert(control_bytes == old_wire_bytes(large));
     assert(retained_frees == 1 && result_queue.size() == 1 && serializations == 1);
     pressure_after_chunk = false; dma_largest = 2 * 1024;
     assert(!control_tx_turn());
-    auto expected = old_wire_bytes(discovery);
+    auto expected = old_wire_bytes(large);
     auto second = old_wire_bytes("second");
     expected.insert(expected.end(), second.begin(), second.end());
     assert(control_bytes == expected && result_queue.empty());
@@ -390,7 +292,7 @@ static void test_control_pressure() {
 static void test_sustained_fragmentation() {
     // Never "heal" the largest block back to the 16 KiB burst reserve. Cover
     // queued results, a registration-style retained slot, and the reported
-    // stall after byte 8,188. Keep RX/tunnel/WS alive for 600 simulated seconds.
+    // stall after byte 8,188. Keep the session alive for 600 simulated seconds.
     for (int mode : {2, 0, 1}) {
         reset_control();
         const std::string json = mode == 1 ? "{\"method\":\"link.register\"}"
@@ -410,10 +312,8 @@ static void test_sustained_fragmentation() {
         size_t completed_turn = 0;
         for (size_t turn = 1; turn <= 600; ++turn) {
             now_us += 1000000;
-            const uint8_t pong = 0;
-            noise_tunnel_on_inbound(&pong, 1);
             assert(!control_tx_turn());
-            assert(noise_session->isEstablished() && noise_tunnel_is_connected());
+            assert(noise_session->isEstablished());
             assert(dma_free == 64 * 1024 && dma_largest == 8 * 1024);
             if (!control_tx.json && result_queue.empty() && !completed_turn) {
                 completed_turn = turn;
@@ -448,19 +348,6 @@ static void test_control_burst_pressure() {
         assert(!control_tx.json && control_bytes == old_wire_bytes(json));
     }
 }
-static void test_ping_fragmentation() {
-    reset_control();
-    now_us += TUN_KEEPALIVE_INTERVAL_US;
-    const uint64_t previous_ping = s_last_ping_us;
-    dma_free = 64 * 1024;
-    dma_largest = 2 * 1024 - 1;
-    noise_tunnel_tick(&emit);
-    assert(pings == 0 && s_last_ping_us == previous_ping);
-    assert(noise_tunnel_is_connected());
-    dma_largest = 2 * 1024;
-    noise_tunnel_tick(&emit);
-    assert(pings == 1 && s_last_ping_us == now_us);
-}
 static void test_control_lifecycle() {
     // Teardown of a partially emitted message releases its only owned buffer.
     reset_control(); queue_result(payload(30000)); queue_result("queued old");
@@ -486,7 +373,7 @@ static void test_control_lifecycle() {
     watched_json = control_tx.json;
     control_bytes.clear(); chunk_sizes.clear();
     queue_result("stale queued", 1); queue_result("new session", 2);
-    assert(!control_tx_turn(true, 2));
+    assert(!control_tx_turn(2));
     assert(retained_frees == 1 && serializations == 2);
     assert(control_bytes == old_wire_bytes("new session"));
     assert(result_queue.empty() && !control_tx.json);
@@ -581,7 +468,7 @@ static void test_heartbeat() {
     watched_json = control_tx.json;
     queue_result("queued result");
     now_us += 60000000;
-    assert(!control_tx_turn(false));
+    assert(!control_tx_turn());
     assert(ws_pings == 1 && crypto.seals == 0 && last_heartbeat_us == 0);
     assert(result_queue.size() == 1 && serializations == 0);
     dma_free = 64 * 1024;
@@ -604,16 +491,16 @@ static void test_heartbeat() {
     // The next deadline is measured from completion, not from enqueue time.
     control_bytes.clear();
     now_us = last_heartbeat_us + 86399999999ULL;
-    assert(!control_tx_turn(false));
+    assert(!control_tx_turn());
     assert(control_bytes.empty());
     ++now_us;
-    assert(!control_tx_turn(false));
+    assert(!control_tx_turn());
     assert(control_bytes == heartbeat && last_heartbeat_us == now_us);
 
     // A heartbeat must never split the prefix/body of a paused large result.
     reset_control();
-    const std::string discovery = payload(30000);
-    queue_result(discovery);
+    const std::string large = payload(30000);
+    queue_result(large);
     pressure_after_chunk = true;
     assert(!control_tx_turn());
     assert(control_tx.json_offset == 8188);
@@ -624,9 +511,9 @@ static void test_heartbeat() {
     dma_largest = 2 * 1024;
     for (int i = 0; i < 3; ++i) assert(!control_tx_turn());
     assert(!control_tx.json && !heartbeat_sent);
-    assert(control_bytes == old_wire_bytes(discovery));
+    assert(control_bytes == old_wire_bytes(large));
     assert(!control_tx_turn());
-    expected = old_wire_bytes(discovery);
+    expected = old_wire_bytes(large);
     expected.insert(expected.end(), heartbeat.begin(), heartbeat.end());
     assert(control_bytes == expected && heartbeat_sent);
 
@@ -645,153 +532,29 @@ static void test_heartbeat() {
     reset_control();
 }
 
+static void test_poisoned_session() {
+    // A failed seal poisons Noise for good. The loop must notice on its next
+    // turn even with nothing queued, before a WS keepalive can hide it.
+    reset_control();
+    poison_noise_session();
+    now_us += 60000000;
+    assert(control_tx_turn());
+    assert(ws_pings == 0);
+    reset_control();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
-    if (strcmp(argv[1], "tunnel") != 0) {
-        if (strcmp(argv[1], "heartbeat") == 0) test_heartbeat();
-        else if (strcmp(argv[1], "stream") == 0) test_control_stream();
-        else if (strcmp(argv[1], "pressure") == 0) test_control_pressure();
-        else if (strcmp(argv[1], "fragmentation") == 0) test_sustained_fragmentation();
-        else if (strcmp(argv[1], "burst") == 0) test_control_burst_pressure();
-        else if (strcmp(argv[1], "ping_fragmentation") == 0) test_ping_fragmentation();
-        else if (strcmp(argv[1], "lifecycle") == 0) test_control_lifecycle();
-        else if (strcmp(argv[1], "failures") == 0) test_control_failures();
-        else assert(false);
-        cleanup_control();
-        drain_stale_results();
-        for (void *p : allocations) free(p);
-        for (Queue *q : queues) delete q;
-        return 0;
-    }
-    assert(noise_tunnel_pump_tx(&emit) == 0);
-    reopen();
-    dma_free = 0;
-    assert(noise_tunnel_pump_tx(&emit) == 0);
-    assert(free_reads == 0 && largest_reads == 0);  // empty: no heap query
-
-    // Full pool survives gated turns; additional producers see backpressure.
-    for (uint8_t i = 1; i <= 8; ++i) enqueue(i);
-    const uint8_t overflow = 9;
-    assert(!noise_tunnel_send_packet(&overflow, 1));
-    dma_free = 16 * 1024 - 1;
-    dma_largest = 4096;
-    assert(noise_tunnel_pump_tx(&emit) == 0);
-    assert(sent.empty() && logs.size() == 1);
-    assert(logs.back().find("dma_free=16383 dma_largest=4096") != std::string::npos);
-    for (int i = 0; i < 100; ++i) assert(noise_tunnel_pump_tx(&emit) == 0);
-    assert(logs.size() == 1 && largest_reads == 1);
-    assert(!noise_tunnel_send_packet(&overflow, 1));
-    now_us = 5000000;
-    assert(noise_tunnel_pump_tx(&emit) == 0);
-    assert(logs.size() == 2 && largest_reads == 2);
-
-    // Ping seals use the same gate. A deferred ping must retry next tick,
-    // without waiting another 20s after pressure clears.
-    now_us = 20000000;
-    noise_tunnel_tick(&emit);
-    assert(pings == 0 && noise_tunnel_is_connected() && sent.empty());
-    assert(s_last_ping_us == 0);
-    now_us += 1000;
-    noise_tunnel_tick(&emit);
-    assert(pings == 0 && s_last_ping_us == 0);
-
-    // Exact threshold resumes in order; only the ping scans the largest block.
-    dma_free = 16 * 1024;
-    noise_tunnel_tick(&emit);
-    assert(pings == 1 && s_last_ping_us == now_us);
-    noise_tunnel_tick(&emit);
-    assert(pings == 1);  // successful pings retain interval limiting
-    assert(noise_tunnel_pump_tx(&emit) == 8);
-    assert((sent == std::vector<uint8_t>{1, 2, 3, 4, 5, 6, 7, 8}));
-    assert(largest_reads == 3);  // two pressure logs plus one ping, no batch walks
-    for (uint8_t i = 1; i <= 8; ++i) enqueue(i);  // all slots returned
-
-    // Pressure is checked before every batch, including partway through a turn.
-    reopen();
-    enqueue(11);
-    enqueue(12);
-    exhaust_after_send = true;
-    assert(noise_tunnel_pump_tx(&emit) == 1);
-    assert((sent == std::vector<uint8_t>{11}));
-    assert(noise_tunnel_pump_tx(&emit) == 0);
-    exhaust_after_send = false;
-    dma_free = 64 * 1024;
-    assert(noise_tunnel_pump_tx(&emit) == 1);
-    assert((sent == std::vector<uint8_t>{11, 12}));
-
-    // Concurrent refills cannot monopolize the session owner.
-    reopen();
-    enqueue(21);
-    enqueue(22);
-    refill = true;
-    assert(noise_tunnel_pump_tx(&emit) == 2);
-    assert((sent == std::vector<uint8_t>{21, 22}));
-    refill = false;
-    assert(noise_tunnel_pump_tx(&emit) == 2);
-    assert((sent == std::vector<uint8_t>{21, 22, 42, 42}));
-
-    // Failure returns to the caller for teardown, with no second seal/retry.
-    reopen();
-    enqueue(31);
-    enqueue(32);
-    fail_send = true;
-    assert(noise_tunnel_pump_tx(&emit) == -1);
-    assert((sent == std::vector<uint8_t>{31}));
-    assert(logs.size() == 1);
-    assert(logs.back().find("send_body failed (dma_free=123 dma_largest=64)") != std::string::npos);
-    for (uint8_t i = 1; i <= 7; ++i) enqueue(i);  // failed slot was returned
-    assert(!noise_tunnel_send_packet(&overflow, 1));
-    noise_tunnel_on_session_down();
-    assert(noise_tunnel_pump_tx(&emit) == 0 && sent.size() == 1);
-
-    // RX timeout remains active even when every ping is deferred. Reopen
-    // intentionally discards the stale queued batch and restores pool capacity.
-    reopen();
-    enqueue(51);
-    dma_free = 0;
-    now_us = s_last_rx_us + TUN_KEEPALIVE_TIMEOUT_US - 1;
-    noise_tunnel_tick(&emit);
-    assert(noise_tunnel_is_connected() && pings == 0);
-    ++now_us;
-    noise_tunnel_tick(&emit);
-    assert(!noise_tunnel_is_connected() && pings == 0);
-    dma_free = 16 * 1024;
-    noise_tunnel_maybe_reopen(&emit);
-    assert(noise_tunnel_is_connected());
-    assert(noise_tunnel_pump_tx(&emit) == 0 && sent.empty());
-    for (uint8_t i = 1; i <= 8; ++i) enqueue(i);
-
-    // The void ping hook poisons Noise while there are no data/results queued.
-    // The actual loop must notice this on the same turn, before WS keepalive.
-    reopen();
-    fail_send = true;
-    now_us += TUN_KEEPALIVE_INTERVAL_US;
-    assert(control_tx_turn());
-    assert(!session_alive && !noise_tunnel_is_connected() && pings == 1);
-
-    // Both initial tunnel open and later reopen can poison the shared session.
-    reopen();
-    noise_tunnel_on_session_down();
-    fail_open = true;
-    assert(control_tx_turn(false));
-    assert(!session_alive);
-    reopen();
-    noise_tunnel_on_session_down();
-    fail_open = true;
-    now_us += TUN_REOPEN_INTERVAL_US;
-    assert(control_tx_turn());
-    assert(!session_alive);
-
-    // Any future ungated seal failure is caught even with both TX queues empty.
-    reopen();
-    session_alive = false;
-    poison_noise_session();
-    assert(control_tx_turn());
-
+    if (strcmp(argv[1], "heartbeat") == 0) test_heartbeat();
+    else if (strcmp(argv[1], "stream") == 0) test_control_stream();
+    else if (strcmp(argv[1], "pressure") == 0) test_control_pressure();
+    else if (strcmp(argv[1], "fragmentation") == 0) test_sustained_fragmentation();
+    else if (strcmp(argv[1], "burst") == 0) test_control_burst_pressure();
+    else if (strcmp(argv[1], "lifecycle") == 0) test_control_lifecycle();
+    else if (strcmp(argv[1], "failures") == 0) test_control_failures();
+    else if (strcmp(argv[1], "poisoned") == 0) test_poisoned_session();
+    else assert(false);
     cleanup_control();
     drain_stale_results();
-
-    for (void *p : allocations) free(p);
-    for (Queue *q : queues) delete q;
-    puts("PASS tunnel/control DMA pressure, ownership/order, fairness, keepalive timeout and poisoned-session teardown");
+    return 0;
 }

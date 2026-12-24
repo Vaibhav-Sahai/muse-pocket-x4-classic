@@ -154,7 +154,6 @@ int main(void) {
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #define nullptr NULL
-#define CONFIG_HOMEHUB_TUNNEL 1
 static bool enabled;
 bool ota_is_enabled(void) { return enabled; }
 static esp_app_desc_t app = { .version = "999.0.0" };
@@ -183,7 +182,7 @@ int main(void) {
             for enabled, params in zip((False, True), registrations):
                 commands = params["commands_v2"]
                 self.assertIn("device.health", commands)
-                self.assertIn("device.discover", commands)
+                self.assertNotIn("device.discover", commands)
                 self.assertEqual("device.ota" in commands, enabled)
                 self.assertEqual(params["version"], "999.0.0")
 

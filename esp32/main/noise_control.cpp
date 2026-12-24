@@ -18,7 +18,6 @@
 #include "noise_control.h"
 #include "stack_monitor.h"
 #include "noise_upgrade.h"
-#include "noise_tunnel_internal.h"
 
 #include <cstring>
 #include <cstdlib>
@@ -57,7 +56,7 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 #define NOISE_PATH       "/v1/noise"
 #define NOISE_PORT       443
 #define CTRL_STREAM_ID   1
-// One-shot GET /identity for the agent's name (TUNNEL_STREAM_ID is 2).
+// One-shot GET /identity for the agent's name. Stream 2 is not used.
 #define IDENTITY_STREAM_ID 3
 #define POCKET_INTRO_STREAM_ID 4
 // Once per boot/paired Muse; reconnects retain the display and do not post again.
@@ -90,22 +89,20 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 // below are smaller.
 #define SMALL_CONTROL_SESSION 0
 
-// Max inbound service frame scratch. Daemon control responses are modest JSON,
-// but the tunnel stream (multiplexed on this session) carries ~8 KB IP-packet
-// batches, so scratch must fit a full batch plus ServiceFrame/envelope overhead.
+// Max inbound service frame scratch. Daemon control responses are modest JSON;
+// the size dates from when this session also carried ~8 KB tunnel batches.
 // On the small session Muse's chat history rows (noise_ctrl_req_*) arrive here
 // too: ~2 KB plus three copies of the reply text, so allow ~10 KB.
 #define SVC_FRAME_SCRATCH (SMALL_CONTROL_SESSION ? 10240 : 12288)
 
-// Outbound scratch buffers. Sized for tunnel batches (8 KB) + framing overhead.
+// Outbound scratch buffers: one 8 KB BodyChunk + framing overhead.
 #define OUT_SVC_SCRATCH   (SMALL_CONTROL_SESSION ? 6144 : 12288)
 #define OUT_ENV_SCRATCH   (SMALL_CONTROL_SESSION ? 6144 : 12288)
 
 // Max BodyChunk payload for a single control-stream ServiceFrame. Kept well
 // under the outbound scratch above so the ServiceFrame/envelope always fit;
-// larger control messages (e.g. device.discover results) are split across
-// multiple BodyChunks. The daemon reassembles by the u32-LE length prefix, so
-// chunk boundaries are transparent. Matches the proven ~8 KB tunnel batch size.
+// larger control messages are split across multiple BodyChunks. The daemon
+// reassembles by the u32-LE length prefix, so chunk boundaries are transparent.
 #define CTRL_BODY_CHUNK_MAX (SMALL_CONTROL_SESSION ? 4096 : 8192)
 
 // WebSocket send/receive buffers. The protocol allows 64 KB frames, but
@@ -129,11 +126,9 @@ static volatile bool s_connected = false;
 static std::atomic<bool> s_running{false};
 static std::atomic<bool> s_power_save{false};
 // link.register request id for the current session, and whether its reply has
-// arrived. The tunnel data-plane stream is only opened AFTER the register reply,
-// because the server authorizes /link-tunnel by checking that a device has
-// registered on this same Noise connection (see ingress-rev-proxy
-// link_tunnel_authorized_by_daemon). Opening earlier races the registration and
-// draws a 403 that would otherwise wait out the tunnel reopen interval (~5s+).
+// arrived. The session loop sends its own requests (the agent's name, the
+// Pocket intro) only AFTER the register reply, once the server has recorded
+// this connection's device registration.
 // Session-task-owned: written before the event loop, read/reset within it.
 static char s_register_req_id[40] = {0};
 static bool s_register_acked = false;
@@ -742,10 +737,44 @@ static void clear_pending_json_body(pending_json_body &body) {
     body = {};
 }
 
+// ---- Send flow control -------------------------------------------------------
+//
+// Sealing a Noise message runs hardware AES, which allocates DMA-capable
+// memory. A seal that fails poisons the session, so sends wait until that heap
+// has room.
+
+// TOTAL free DMA is the burst margin: roughly two 8 KiB chunks (or ten
+// MTU-sized buffers) for the chunk plus concurrent WiFi/lwIP churn. Keep this
+// at the result-queue boundary and before every control chunk. It is not a
+// contiguous-allocation requirement or a reservation.
+static constexpr size_t NOISE_TX_DMA_RESERVE_BYTES = 16 * 1024;
+
+// LARGEST free DMA block is a separate, much smaller allocation floor. C5 AES
+// allocates heap_caps_aligned_calloc(8, n * 2, sizeof(crypto_dma_desc_t), DMA):
+// even a maximum 65,519-byte Noise plaintext needs ceil(65519 / 4080) = 17
+// descriptors per direction, or 17 * 2 * 12 = 408 bytes. Budget another 512
+// bytes for the PSA driver's malloc'ed esp_gcm_context and 64 for alignment /
+// allocator overhead: 2 * (408 + 512 + 64) = 1968, rounded up to 2 KiB.
+// Our 8 KiB BodyChunks need fewer descriptors. This floor complements the
+// 16 KiB TOTAL-free burst margin; never reuse that reserve as a block size.
+// Neither sample prevents concurrent allocations between the check and seal.
+static constexpr size_t NOISE_TX_DMA_CONTIGUOUS_BYTES = 2 * 1024;
+
+static bool noise_tx_has_dma_headroom(void) {
+    return heap_caps_get_free_size(MALLOC_CAP_DMA) >= NOISE_TX_DMA_RESERVE_BYTES;
+}
+
+// A largest-block query walks the heap, so it runs once per control chunk and
+// not at the result-queue boundary.
+static bool noise_tx_has_contiguous_dma_headroom(void) {
+    return heap_caps_get_largest_free_block(MALLOC_CAP_DMA)
+        >= NOISE_TX_DMA_CONTIGUOUS_BYTES;
+}
+
 enum class json_send_status { Pending, Complete, Failed };
 
-// Send at most one complete BodyChunk per loop turn, yielding to RX, tunnel
-// traffic and WS keepalives between chunks even when DMA headroom stays high.
+// Send at most one complete BodyChunk per loop turn, yielding to RX and WS
+// keepalives between chunks even when DMA headroom stays high.
 // Pending preserves ownership and framing state; only an attempted send failure
 // is fatal. Never retry that failure: sealing can irrecoverably poison Noise.
 static json_send_status send_json_body_chunk(esp_tls_t *tls, ClientSession &session,
@@ -759,7 +788,7 @@ static json_send_status send_json_body_chunk(esp_tls_t *tls, ClientSession &sess
     }
     // Recheck both budgets before EVERY chunk, including retained registration:
     // the queue-boundary sample cannot cover later turns of a paused message.
-    if (!noise_tx_has_dma_headroom(nullptr)
+    if (!noise_tx_has_dma_headroom()
         || !noise_tx_has_contiguous_dma_headroom()) {
         return json_send_status::Pending;
     }
@@ -805,57 +834,6 @@ static json_send_status send_json_body_chunk(esp_tls_t *tls, ClientSession &sess
     body.json_offset += n;
     body.prefix_sent = true;
     return last ? json_send_status::Complete : json_send_status::Pending;
-}
-
-// ---- Tunnel stream multiplexing --------------------------------------------
-
-// Bundles the session-task-owned state the tunnel emit callbacks need. Lives
-// on the run_session() stack; valid only while the session is up.
-struct tunnel_emit_ctx {
-    esp_tls_t *tls;
-    ClientSession *session;
-    uint8_t *svc_scratch;
-    uint8_t *env_scratch;
-    uint8_t *ws_buf;
-};
-
-// Open the streaming POST /link-tunnel on TUNNEL_STREAM_ID.
-static bool tunnel_open_stream(void *vctx) {
-    auto *c = static_cast<tunnel_emit_ctx *>(vctx);
-    ApplicationRequestView req;
-    req.verb = StringView("POST");
-    req.path = StringView("/link-tunnel");
-    req.end_body = false;
-    auto sws = c->session->StartOutboundApplicationRequest(
-        ServiceType::Daemon, TUNNEL_STREAM_ID, req,
-        ByteSpan(c->svc_scratch, OUT_SVC_SCRATCH),
-        ByteSpan(c->env_scratch, OUT_ENV_SCRATCH));
-    if (!sws.ok()) {
-        ESP_LOGE(TAG, "tunnel StartOutboundApplicationRequest failed: %s",
-                 sws.status().str());
-        return false;
-    }
-    return flush_outbound(c->tls, *c->session, c->ws_buf);
-}
-
-// Send an IP-packet batch as a BodyChunk on the tunnel stream. The batch is
-// tunnel_netif's [u16-LE len][pkt]... framing; Noise message boundaries
-// delimit batches, so no outer u32 envelope is added.
-static bool tunnel_send_body(void *vctx, const uint8_t *data, size_t len) {
-    auto *c = static_cast<tunnel_emit_ctx *>(vctx);
-    BodyChunkView chunk;
-    chunk.data = ConstByteSpan(data, len);
-    chunk.end_body = false;
-    auto sws = c->session->StartOutboundBodyChunk(
-        ServiceType::Daemon, TUNNEL_STREAM_ID, chunk,
-        ByteSpan(c->svc_scratch, OUT_SVC_SCRATCH),
-        ByteSpan(c->env_scratch, OUT_ENV_SCRATCH));
-    if (!sws.ok()) {
-        ESP_LOGE(TAG, "tunnel StartOutboundBodyChunk failed: %s",
-                 sws.status().str());
-        return false;
-    }
-    return flush_outbound(c->tls, *c->session, c->ws_buf);
 }
 
 // ---- Extra daemon requests (noise_ctrl_req_*) --------------------------------
@@ -1053,7 +1031,7 @@ static char *build_register_json(void) {
     make_uuid(uuid, sizeof(uuid));
     cJSON_AddStringToObject(root, "id", uuid);
     // Remember this id so the session loop can detect the register reply and
-    // only then open the tunnel stream (see s_register_req_id).
+    // only then send its own requests (see s_register_req_id).
     strncpy(s_register_req_id, uuid, sizeof(s_register_req_id) - 1);
     s_register_req_id[sizeof(s_register_req_id) - 1] = '\0';
     cJSON_AddStringToObject(root, "method", "link.register");
@@ -1075,13 +1053,6 @@ static char *build_register_json(void) {
                 "voltage, and whether it is charging or on USB power; each is "
                 "null when the device has no battery or can't measure it",
                 nullptr, nullptr);
-#if CONFIG_HOMEHUB_TUNNEL
-    add_command(commands, "device.discover",
-                "Scan local network for devices (ARP, mDNS, SSDP, SNMP, NetBIOS)",
-                nullptr, nullptr);
-    cJSON_AddNumberToObject(
-        cJSON_GetObjectItem(commands, "device.discover"), "timeout_ms", 90000);
-#endif
 
     int disp_w, disp_h;
     if (led_status_display_info(&disp_w, &disp_h)) {
@@ -1445,7 +1416,7 @@ static char *wrap_result_json(const char *request_id, cJSON *result) {
     return json;
 }
 
-// ---- Reconnect policy (mirrors raw_tunnel) ----------------------------------
+// ---- Reconnect policy -------------------------------------------------------
 
 enum session_result_t {
     SESSION_OK,
@@ -1511,7 +1482,7 @@ static void process_inbound_body_chunk(
         }
         if (msg_len > 0) {
             // Detect the link.register reply (id matches our request) so the
-            // caller can open the tunnel stream only once the server has
+            // caller sends its own requests only once the server has
             // recorded this connection's device registration.
             if (!s_register_acked && s_register_req_id[0]) {
                 cJSON *msg = cJSON_ParseWithLength(
@@ -1521,7 +1492,7 @@ static void process_inbound_body_chunk(
                     if (cJSON_IsString(id) && id->valuestring
                         && strcmp(id->valuestring, s_register_req_id) == 0) {
                         s_register_acked = true;
-                        ESP_LOGI(TAG, "link.register acked; tunnel may open");
+                        ESP_LOGI(TAG, "link.register acked");
                         cJSON *type = cJSON_GetObjectItem(msg, "type");
                         cJSON *reply = cJSON_GetObjectItem(msg, "result");
                         cJSON *status = cJSON_GetObjectItem(reply, "status");
@@ -1724,14 +1695,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
     bool heartbeat_sent = false;
     uint64_t last_heartbeat_us = 0;
 
-    // Tunnel data-plane stream, multiplexed on this session. Deferred: it is
-    // opened from inside the loop only after the link.register reply arrives
-    // (s_register_acked), because the server authorizes /link-tunnel by checking
-    // this connection has a registered device. Opening before the ack races the
-    // registration and takes a 403 + slow reopen.
-    tunnel_emit_ctx tun_ctx = {tls, &session, svc_scratch, env_scratch, ws_buf};
-    noise_tunnel_emit_t tun_emit = {&tun_ctx, tunnel_open_stream, tunnel_send_body};
-    bool tunnel_opened = false;
     uint64_t last_busy_us = esp_timer_get_time();
 
     while (!error && s_running) {
@@ -1785,16 +1748,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
                 ESP_LOGW(TAG,"Muse Pocket status request failed to send");
         }
 
-        // Once registration is acked, bring up the tunnel stream (once).
-#if CONFIG_HOMEHUB_TUNNEL
-        if (!tunnel_opened && s_register_acked) {
-            tunnel_opened = true;
-            if (!noise_tunnel_on_session_up(&tun_emit)) {
-                ESP_LOGW(TAG, "tunnel stream open failed; checking Noise session health below");
-            }
-        }
-#endif
-
         // RX: try to receive a WS frame (non-blocking)
         ssize_t n = ws_recv_frame_nonblock(tls, rx_buf, WS_RX_BUF_SIZE);
         if (n > 0) {
@@ -1815,7 +1768,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
             if (inbound.frame_status == InboundFrameStatus::Complete) {
                 auto &frame = inbound.frame;
-                bool is_tunnel = (frame.stream_id == TUNNEL_STREAM_ID);
                 if (req_on_frame(frame)) {
                     // One of Muse's extra requests.
                 } else if (frame.stream_id == IDENTITY_STREAM_ID) {
@@ -1834,39 +1786,21 @@ static session_result_t run_session(stack_monitor_t *stack) {
                         ESP_LOGW(TAG,"Muse Pocket status request refused: %d",
                                  frame.response.status);
                 } else if (frame.kind == ServiceFrameKind::BodyChunk) {
-                    if (is_tunnel) {
-                        noise_tunnel_on_inbound(frame.body_chunk.data.data(),
-                                                frame.body_chunk.data.size());
-                    } else {
-                        process_inbound_body_chunk(frame.body_chunk.data,
-                                                   session_generation);
-                    }
+                    process_inbound_body_chunk(frame.body_chunk.data,
+                                               session_generation);
                 } else if (frame.kind == ServiceFrameKind::Reset) {
-                    if (is_tunnel) {
-                        // Tunnel stream reset is non-fatal for the control
-                        // session; drop the tunnel and keep control alive.
-                        ESP_LOGW(TAG, "server reset tunnel stream");
-                        noise_tunnel_on_session_down();
-                    } else {
-                        ESP_LOGW(TAG, "server reset stream %lld",
-                                 (long long)frame.stream_id);
-                        error = true;
-                        break;
-                    }
+                    ESP_LOGW(TAG, "server reset stream %lld",
+                             (long long)frame.stream_id);
+                    error = true;
+                    break;
                 } else if (frame.kind == ServiceFrameKind::Response) {
                     ESP_LOGI(TAG, "got response status=%d on stream %lld",
                              frame.response.status, (long long)frame.stream_id);
                     if (frame.response.status != 200) {
-                        if (is_tunnel) {
-                            ESP_LOGW(TAG, "server rejected /link-tunnel: %d",
-                                     frame.response.status);
-                            noise_tunnel_on_session_down();
-                        } else {
-                            ESP_LOGE(TAG, "server rejected /link-control: %d",
-                                     frame.response.status);
-                            error = true;
-                            break;
-                        }
+                        ESP_LOGE(TAG, "server rejected /link-control: %d",
+                                 frame.response.status);
+                        error = true;
+                        break;
                     }
                 }
             }
@@ -1906,7 +1840,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
         }
         pending_result pr;
-        while (!control_tx.json && noise_tx_has_dma_headroom(nullptr)
+        while (!control_tx.json && noise_tx_has_dma_headroom()
                && xQueueReceive(s_result_q, &pr, 0) == pdTRUE) {
             if (!noise_ctrl_session_is_current(
                     pr.session_generation, session_generation)) {
@@ -1954,33 +1888,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
         }
 
-        // Retry opening the tunnel stream if it went down while control is up
-        // (e.g. transient backend 503). Rate-limited internally. Only after the
-        // initial post-register open, so we never race registration.
-        if (tunnel_opened) {
-            noise_tunnel_maybe_reopen(&tun_emit);
-        }
-
-        // TX: drain the tunnel batch queue (multiplexed on this session).
-        int tun_sent = noise_tunnel_pump_tx(&tun_emit);
-        if (tun_sent > 0) {
-            did = true;
-            last_activity_us = esp_timer_get_time();
-        } else if (tun_sent < 0) {
-            error = true;
-            break;
-        }
-
-        // Tunnel keepalive: ping the VM backend when the tunnel is idle and drop
-        // it if pongs stop, so a half-open tunnel (WS alive, backend gone) is
-        // detected and reopened by maybe_reopen above. Cheap and rate-limited
-        // internally, so it's safe to call every loop iteration.
-        if (tunnel_opened) {
-            noise_tunnel_tick(&tun_emit);
-        }
-
-        // A seal failure permanently poisons Noise, including failures from
-        // tunnel open/reopen or the void keepalive hook. Check once per turn:
+        // A seal failure permanently poisons Noise. Check once per turn:
         // WS pings can still succeed and otherwise keep a dead session alive.
         if (!session.isEstablished()) {
             ESP_LOGW(TAG, "Noise session no longer established; reconnecting");
@@ -2016,7 +1924,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
 
     s_connected = false;
     req_end_all();
-    noise_tunnel_on_session_down();
     ESP_LOGI(TAG, "session ending (rx idle %llus at teardown)",
              (unsigned long long)((esp_timer_get_time() - last_rx_us) / 1000000));
     notify_status("ws_disconnected");
