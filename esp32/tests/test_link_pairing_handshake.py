@@ -112,7 +112,7 @@ class LinkPairingHandshakeTest(unittest.TestCase):
             command.extend([
                 str(ROOT / "tests/link_pairing_handshake_harness.c"),
                 str(ROOT / "main/pairing_transcript.c"),
-                str(ROOT / "main/pairing_signer_policy.c"), str(cjson / "cJSON.c"),
+                str(cjson / "cJSON.c"),
                 *library_args, "-o", str(executable),
             ])
             run(command, temp)

@@ -15,7 +15,7 @@
  */
 
 // Compile the actual firmware source with real host Mbed TLS and cJSON.
-// Only board/time/locking and the opaque hardware key handle are replaced.
+// Only board, time and locking are replaced.
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,47 +23,13 @@
 #include <string.h>
 #define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include "psa/crypto.h"
-#define CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH 1
-int test_fuse_state, test_efuse_reads;
 int64_t test_now = 1;
-static int test_fail_import, test_fail_sign, test_nondeterministic;
-static int test_imports, test_signs;
-static psa_status_t test_import_key(const psa_key_attributes_t *, const uint8_t *, size_t, psa_key_id_t *);
-static psa_status_t test_sign_hash(psa_key_id_t, psa_algorithm_t, const uint8_t *, size_t, uint8_t *, size_t, size_t *);
-#define psa_import_key test_import_key
-#define psa_sign_hash test_sign_hash
 #include "link_pairing.c"
-#undef psa_import_key
-#undef psa_sign_hash
 
 #define TEST_POLICY PAIRING_POLICY_BUTTON
 
-static psa_status_t test_import_key(const psa_key_attributes_t *a, const uint8_t *data, size_t n, psa_key_id_t *id) {
-    (void)a; (void)data; (void)n;
-    test_imports++;
-    if (test_fail_import) return PSA_ERROR_GENERIC_ERROR;
-    // A throwaway local scalar substitutes ONLY for the inaccessible eFuse key.
-    uint8_t private_key[32] = {0}; private_key[31] = 1;
-    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
-    psa_set_key_bits(&attr, 256);
-    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
-    psa_set_key_algorithm(&attr, PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256));
-    return psa_import_key(&attr, private_key, sizeof(private_key), id);
-}
-static psa_status_t test_sign_hash(psa_key_id_t id, psa_algorithm_t alg, const uint8_t *hash, size_t hash_len, uint8_t *sig, size_t size, size_t *length) {
-    test_signs++;
-    if (test_fail_sign) return PSA_ERROR_GENERIC_ERROR;
-    psa_status_t rc = psa_sign_hash(id, alg, hash, hash_len, sig, size, length);
-    if (rc == PSA_SUCCESS && test_nondeterministic && (test_signs % 2) == 0) sig[0] ^= 1;
-    return rc;
-}
-static void reboot(int fuse_state) {
-    test_fuse_state = fuse_state;
-    test_efuse_reads = test_imports = test_signs = 0;
-    test_fail_import = test_fail_sign = test_nondeterministic = 0;
+static void reboot(void) {
     test_now = 1;
-    s_signer = PAIRING_SIGNER_UNRESOLVED;
     link_pairing_init("node-test", "device-test", "00:11:22:33:44:55", "0.2.1", NULL);
 }
 static cJSON *hello(double version, const char *auth) {
@@ -95,13 +61,13 @@ static void reject(cJSON *j, const char *want) {
     assert(!link_pairing_session_confirmed());
     cJSON_Delete(j);
 }
-static void reject_auth_selection(bool community) {
-    const char *auth = community ? PAIRING_COMMUNITY_AUTH : PAIRING_AUTH;
+static void reject_auth_selection(void) {
+    const char *auth = PAIRING_COMMUNITY_AUTH;
     reject(hello(5, NULL), "error_pairing_invalid_hello");
     reject(hello(5, ""), "error_pairing_invalid_hello");
     reject(hello(5, "unrecognized_auth"), "error_pairing_invalid_hello");
-    reject(hello(5, community ? PAIRING_AUTH : PAIRING_COMMUNITY_AUTH),
-           "error_pairing_invalid_hello");
+    // The manufacturer-signed mode is never accepted.
+    reject(hello(5, PAIRING_AUTH), "error_pairing_invalid_hello");
     const char *wrong_types[] = {"null", "true", "5", "[]", "{}"};
     for (size_t i = 0; i < sizeof(wrong_types) / sizeof(wrong_types[0]); i++) {
         cJSON *j = hello(5, auth);
@@ -126,9 +92,9 @@ static void reject_auth_selection(bool community) {
     cJSON *j = hello(5, auth);
     cJSON_ReplaceItemInObject(j, "version", cJSON_CreateString("5"));
     reject(j, "error_pairing_invalid_hello");
-    assert(test_imports == 0 && test_signs == 0 && s_state == PAIRING_IDLE);
+    assert(s_state == PAIRING_IDLE);
 }
-static void check_device_info(bool community, int epoch) {
+static void check_device_info(void) {
     cJSON *info = cJSON_CreateObject();
     link_pairing_add_device_info(info);
     assert(cJSON_GetObjectItem(info, "pairing_protocol")->valueint == 5);
@@ -140,41 +106,47 @@ static void check_device_info(bool community, int epoch) {
         assert(strcmp(cJSON_GetObjectItem(info, "pairing_policy")->valuestring,
                       TEST_POLICY) == 0);
     }
-    assert(cJSON_GetObjectItem(info, "pairing_auth_epoch")->valueint == epoch);
+    assert(cJSON_GetObjectItem(info, "pairing_auth_epoch")->valueint == 0);
     assert(strcmp(cJSON_GetObjectItem(info, "pairing_auth")->valuestring,
-                  community ? PAIRING_COMMUNITY_AUTH : PAIRING_AUTH) == 0);
+                  PAIRING_COMMUNITY_AUTH) == 0);
     cJSON_Delete(info);
 }
-static void verify_official_proof(cJSON *ready) {
-    uint8_t proof[PAIRING_SIG_BYTES], public_key[P256_POINT_BYTES];
-    size_t proof_len, public_key_len;
-    assert(base64url_decode(cJSON_GetObjectItem(ready, "device_proof")->valuestring,
-                           proof, sizeof(proof), &proof_len));
-    assert(proof_len == sizeof(proof));
-    // The test hardware key is scalar 1, whose public key is the group generator.
-    assert(mbedtls_ecp_point_write_binary(&s_group, &s_group.G,
-        MBEDTLS_ECP_PF_UNCOMPRESSED, &public_key_len, public_key, sizeof(public_key)) == 0);
-    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1));
-    psa_set_key_bits(&attr, 256);
-    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_VERIFY_HASH);
-    psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
-    psa_key_id_t key;
-    assert(psa_import_key(&attr, public_key, public_key_len, &key) == PSA_SUCCESS);
-    assert(psa_verify_hash(key, PSA_ALG_ECDSA(PSA_ALG_SHA_256), s_transcript_hash,
-                          HASH_BYTES, proof, sizeof(proof)) == PSA_SUCCESS);
-    uint8_t altered_hash[HASH_BYTES];
-    memcpy(altered_hash, s_transcript_hash, sizeof(altered_hash)); altered_hash[0] ^= 1;
-    assert(psa_verify_hash(key, PSA_ALG_ECDSA(PSA_ALG_SHA_256), altered_hash,
-                          HASH_BYTES, proof, sizeof(proof)) != PSA_SUCCESS);
-    assert(psa_destroy_key(key) == PSA_SUCCESS);
+// The session keys are derived from this text, so it is written out in full
+// here: the device must commit to community auth ("none") and epoch zero.
+static void check_transcript_is_community(void) {
+    char expected[1024];
+    int n = snprintf(expected, sizeof(expected),
+        "hatch-link-pairing-v5\n"
+        "version=5\n"
+        "initiator_role=mobile\n"
+        "responder_role=link\n"
+        "device_id=%s\n"
+        "node_id=%s\n"
+        "mac=%s\n"
+        "model=hatch_link\n"
+        "firmware_version=%s\n"
+        "selected_cipher_suite=p256-hkdf-sha256-aes-gcm-v1\n"
+        "pairing_auth=none\n"
+        "pairing_auth_epoch=0\n"
+        "pairing_policy=confirm_press\n"
+        "confirm_timeout_seconds=60\n"
+        "mobile_pub=%s\n"
+        "device_pub=%s\n"
+        "mobile_nonce=%s\n"
+        "device_nonce=%s",
+        s_device_id, s_node_id, s_mac, s_firmware_version, s_mobile_pub_b64,
+        s_device_pub_b64, s_mobile_nonce_b64, s_device_nonce_b64);
+    assert(n > 0 && (size_t)n < sizeof(expected));
+    uint8_t hash[HASH_BYTES];
+    assert(sha256_bytes((const uint8_t *)expected, (size_t)n, hash));
+    assert(memcmp(hash, s_transcript_hash, sizeof(hash)) == 0);
 }
-static void accept(bool community) {
-    check_device_info(community, community ? 0 : 1);
-    cJSON *j = hello(5, community ? PAIRING_COMMUNITY_AUTH : PAIRING_AUTH);
+static void accept(void) {
+    check_device_info();
+    cJSON *j = hello(5, PAIRING_COMMUNITY_AUTH);
     char *reply = NULL;
     const char *err = link_pairing_handle_client_hello(j, &reply);
-    if (err) fprintf(stderr, "unexpected hello error: %s (imports=%d signs=%d)\n", err, test_imports, test_signs);
+    if (err) fprintf(stderr, "unexpected hello error: %s\n", err);
     assert(!err && reply);
     cJSON *r = cJSON_Parse(reply); assert(r);
     assert(cJSON_GetObjectItem(r, "version")->valueint == 5);
@@ -183,11 +155,11 @@ static void accept(bool community) {
     assert(strcmp(cJSON_GetObjectItem(r, "pairing_policy")->valuestring,
                   TEST_POLICY) == 0);
     assert(cJSON_GetObjectItem(r, "confirm_timeout_seconds") == NULL);
-    assert(cJSON_GetObjectItem(r, "pairing_auth_epoch")->valueint == (community ? 0 : 1));
+    assert(cJSON_GetObjectItem(r, "pairing_auth_epoch")->valueint == 0);
     assert(strcmp(cJSON_GetObjectItem(r, "pairing_auth")->valuestring,
-                  community ? PAIRING_COMMUNITY_AUTH : PAIRING_AUTH) == 0);
-    assert((cJSON_GetObjectItem(r, "device_proof") != NULL) == !community);
-    if (!community) verify_official_proof(r);
+                  PAIRING_COMMUNITY_AUTH) == 0);
+    assert(cJSON_GetObjectItem(r, "device_proof") == NULL);
+    check_transcript_is_community();
     assert(s_state == PAIRING_WAIT_CLIENT_FINISHED);
     assert(!link_pairing_session_confirmed() && !link_pairing_confirmation_required());
     assert(!link_pairing_confirm_active_session());
@@ -219,7 +191,7 @@ static void finished_confirm_and_replay(void) {
     cJSON_Delete(j);
 }
 static void stale_confirmation_work_cannot_affect_replacement(void) {
-    accept(true);
+    accept();
     cJSON *finished = encrypted_finished();
     char *plain = NULL;
     assert(!link_pairing_decrypt_command(finished, &plain));
@@ -252,7 +224,7 @@ static void stale_confirmation_work_cannot_affect_replacement(void) {
     old_generation = link_pairing_session_generation();
 
     // A second hello on the same connection invalidates all deferred old work.
-    accept(true);
+    accept();
     uint32_t current_generation = link_pairing_session_generation();
     assert(current_generation != 0 && current_generation != old_generation);
     assert(!link_pairing_session_is_current(old_generation));
@@ -270,7 +242,7 @@ static void stale_confirmation_work_cannot_affect_replacement(void) {
     assert(!link_pairing_reset_session(current_generation));
 
     // Expiry clears keys, but its own timeout can still close that connection.
-    accept(true);
+    accept();
     current_generation = link_pairing_session_generation();
     test_now += PAIRING_CLIENT_FINISHED_TIMEOUT_US + 1;
     assert(!link_pairing_encrypt_status("pairing_confirmed", current_generation, NULL));
@@ -287,7 +259,7 @@ static bool commit_setup_marker(void) {
 }
 
 static uint32_t begin_provisioning(void) {
-    accept(true);
+    accept();
     cJSON *finished = encrypted_finished();
     char *plain = NULL;
     assert(!link_pairing_decrypt_command(finished, &plain));
@@ -308,7 +280,7 @@ static void provisioning_and_scan_work_cannot_cross_sessions(void) {
     // Wi-Fi retries stay in the same confirmed session.
     assert(link_pairing_mark_provisioning_active() == old_generation);
 
-    accept(true); // Replacement hello has not finished or been button-confirmed.
+    accept(); // Replacement hello has not finished or been button-confirmed.
     int64_t deadline = s_deadline_us;
     assert(!link_pairing_provisioning_session_valid(old_generation));
     assert(!link_pairing_extend_provisioning_deadline(old_generation));
@@ -364,34 +336,32 @@ static void pairing_confirmed_carries_sdk_token(void) {
     plain = status_plain_json("auth_ok");
     assert(plain && !strstr(plain, "sdk_token"));
     free(plain);
-    reboot(0);
+    reboot();
 }
 
 int main(void) {
     assert(psa_crypto_init()==PSA_SUCCESS);
-    reboot(0);
-    reject_auth_selection(true);
+    reboot();
+    reject_auth_selection();
     cJSON *invalid = hello(5, PAIRING_COMMUNITY_AUTH);
     uint8_t invalid_point[65]={4};char invalid_b64[96];
     assert(base64url_encode(invalid_point,sizeof(invalid_point),invalid_b64,sizeof(invalid_b64)));
     cJSON_ReplaceItemInObject(invalid,"mobile_pub",cJSON_CreateString(invalid_b64));
     reject(invalid,"error_pairing_invalid_hello");
     assert(link_pairing_plaintext_setup_blocked());
-    accept(true); assert(test_imports==0 && test_signs==0);
+    accept();
     char previous_pub[sizeof(s_device_pub_b64)];strcpy(previous_pub,s_device_pub_b64);
     finished_confirm_and_replay();
-    accept(true);assert(strcmp(previous_pub,s_device_pub_b64)!=0);
+    accept();assert(strcmp(previous_pub,s_device_pub_b64)!=0);
     cJSON *j=encrypted_finished();char *plain=NULL;
     assert(!link_pairing_decrypt_command(j,&plain));free(plain);cJSON_Delete(j);
     assert(link_pairing_handle_client_finished());
     test_now += PAIRING_CONFIRM_TIMEOUT_US+1;
     assert(!link_pairing_confirm_active_session() && s_state==PAIRING_IDLE);
-    accept(true);
+    accept();
     test_now += PAIRING_CLIENT_FINISHED_TIMEOUT_US+1;
     assert(!link_pairing_handle_client_finished() && s_state==PAIRING_IDLE);
-    reboot(1); // Attestation-off build must not read/use even a populated key.
-    accept(true); assert(test_efuse_reads==0 && test_imports==0 && test_signs==0);
-    reboot(0);
+    reboot();
     stale_confirmation_work_cannot_affect_replacement();
     provisioning_and_scan_work_cannot_cross_sessions();
     pairing_confirmed_carries_sdk_token();

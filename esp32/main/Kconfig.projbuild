@@ -88,12 +88,4 @@ menu "ESP32 Device SDK"
             treats a low level as pressed. On the X4 Classic this is the side
             Left button, GPIO0.
 
-    config HOMEHUB_PAIRING_AUTH_EPOCH
-        int "Manufacturer pairing public-key epoch"
-        range 1 1
-        default 1
-        help
-            Public-key epoch for official eFuse attestation only. Community
-            pairing always advertises epoch zero and has no manufacturer key.
-
 endmenu

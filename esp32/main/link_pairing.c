@@ -36,14 +36,12 @@
 #include "psa_crypto_driver_esp_ecdsa.h"
 #include "psa_crypto_driver_esp_ecdsa_contexts.h"
 
-#include "esp_efuse.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
-#include "pairing_signer_policy.h"
 #include "pairing_transcript.h"
 
 static const char *TAG = "link.pairing";
@@ -61,7 +59,6 @@ static const char *TAG = "link.pairing";
 #define SESSION_ID_BYTES 16
 #define GCM_NONCE_BYTES 12
 #define GCM_TAG_BYTES 16
-#define PAIRING_SIG_BYTES 64
 
 typedef enum {
     PAIRING_IDLE = 0,
@@ -77,7 +74,6 @@ static uint32_t s_generation;
 static uint32_t s_crypto_generation;
 static bool s_confirmation_armed;
 static bool s_initialized;
-static pairing_signer_t s_signer = PAIRING_SIGNER_UNRESOLVED;
 
 static const char *s_node_id = "";
 // Borrowed like the other identity strings: set once before BLE starts and
@@ -106,7 +102,6 @@ static char s_mobile_nonce_b64[32];
 static char s_device_nonce_b64[32];
 static char s_transcript_hash_b64[48];
 static char s_session_id_b64[32];
-static char s_device_proof_b64[96];
 
 static int64_t s_deadline_us;
 static uint64_t s_rx_counter;
@@ -145,7 +140,6 @@ static void clear_session_locked(void) {
     memset(s_device_nonce_b64, 0, sizeof(s_device_nonce_b64));
     memset(s_transcript_hash_b64, 0, sizeof(s_transcript_hash_b64));
     memset(s_session_id_b64, 0, sizeof(s_session_id_b64));
-    memset(s_device_proof_b64, 0, sizeof(s_device_proof_b64));
     s_deadline_us = 0;
     s_rx_counter = 0;
     s_tx_counter = 0;
@@ -337,39 +331,6 @@ static bool parse_u64_decimal(const char *s, uint64_t *out) {
     return true;
 }
 
-static pairing_signer_t resolve_pairing_signer(void) {
-    ESP_LOGI(TAG, "community pairing: no manufacturer attestation");
-    return PAIRING_SIGNER_COMMUNITY;
-}
-
-static pairing_signer_t pairing_signer(void) {
-    if (s_signer == PAIRING_SIGNER_UNRESOLVED) {
-        s_signer = resolve_pairing_signer();
-    }
-    return s_signer;
-}
-
-static int pairing_auth_epoch(void) {
-    switch (pairing_signer()) {
-        case PAIRING_SIGNER_COMMUNITY:
-            return 0;
-        case PAIRING_SIGNER_EFUSE:
-            return CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH;
-        case PAIRING_SIGNER_UNRESOLVED:
-        case PAIRING_SIGNER_UNAVAILABLE:
-        default:
-            return 0;
-    }
-}
-
-static bool pairing_is_community(void) {
-    return pairing_signer() == PAIRING_SIGNER_COMMUNITY;
-}
-
-static const char *pairing_auth(void) {
-    return pairing_is_community() ? PAIRING_COMMUNITY_AUTH : PAIRING_AUTH;
-}
-
 static char *make_transcript(void) {
     const pairing_transcript_fields_t fields = {
         .device_id = s_device_id,
@@ -381,17 +342,8 @@ static char *make_transcript(void) {
         .mobile_nonce = s_mobile_nonce_b64,
         .device_nonce = s_device_nonce_b64,
     };
-    return pairing_transcript_build(pairing_is_community(), pairing_auth_epoch(),
-                                    PAIRING_POLICY_BUTTON, &fields);
-}
-
-// Only a protected manufacturer key signs an official v5 transcript. Signing
-// errors never select community authentication; the mode is fixed before hello.
-static bool sign_transcript_ecdsa(uint8_t out_sig[PAIRING_SIG_BYTES]) {
-    if (pairing_signer() != PAIRING_SIGNER_EFUSE) return false;
-    (void)out_sig;
-    ESP_LOGE(TAG, "hardware ECDSA sign not enabled");
-    return false;
+    // Community pairing: no manufacturer proof, so the epoch is zero.
+    return pairing_transcript_build(true, 0, PAIRING_POLICY_BUTTON, &fields);
 }
 
 const char *link_pairing_sign_factory_test(void) {
@@ -569,9 +521,9 @@ void link_pairing_init(const char *node_id, const char *device_id,
         if (mbedtls_ecp_group_load(&s_group, MBEDTLS_ECP_DP_SECP256R1) != 0) {
             ESP_LOGE(TAG, "P-256 group unavailable");
         }
+        ESP_LOGI(TAG, "community pairing: no manufacturer attestation");
         s_initialized = true;
     }
-    (void)pairing_signer();
     reset_locked();
     lock_give();
 }
@@ -582,9 +534,8 @@ void link_pairing_add_device_info(cJSON *root) {
     cJSON_AddStringToObject(root, "mac", s_mac);
     cJSON_AddStringToObject(root, "model", PAIRING_MODEL);
     cJSON_AddNumberToObject(root, "pairing_protocol", PAIRING_VERSION);
-    cJSON_AddStringToObject(root, "pairing_auth", pairing_auth());
-    cJSON_AddNumberToObject(root, "pairing_auth_epoch",
-                            pairing_auth_epoch());
+    cJSON_AddStringToObject(root, "pairing_auth", PAIRING_COMMUNITY_AUTH);
+    cJSON_AddNumberToObject(root, "pairing_auth_epoch", 0);
     cJSON_AddStringToObject(root, "pairing_policy", PAIRING_POLICY_BUTTON);
 }
 
@@ -602,7 +553,7 @@ const char *link_pairing_handle_client_hello(cJSON *root, char **response_json) 
     if (!cJSON_IsNumber(version)
         || version->valuedouble != (double)PAIRING_VERSION
         || !json_string(root, "pairing_auth", &auth)
-        || strcmp(auth, pairing_auth()) != 0
+        || strcmp(auth, PAIRING_COMMUNITY_AUTH) != 0
         || !json_string(root, "pairing_policy", &policy)
         || strcmp(policy, PAIRING_POLICY_BUTTON) != 0
         || !json_string(root, "mobile_pub", &mobile_pub_b64)
@@ -610,15 +561,10 @@ const char *link_pairing_handle_client_hello(cJSON *root, char **response_json) 
         return "error_pairing_invalid_hello";
     }
 
-    // Every v5 caller explicitly selects the advertised authentication mode.
-    // Missing credentials or a failed proof never negotiate another mode.
+    // Every v5 caller explicitly selects the advertised authentication mode;
+    // nothing is negotiated.
     lock_take();
     reset_locked();
-
-    if (pairing_signer() == PAIRING_SIGNER_UNAVAILABLE) {
-        lock_give();
-        return "error_pairing_unavailable";
-    }
 
     size_t len = 0;
     if (!base64url_decode(mobile_pub_b64, s_mobile_pub, sizeof(s_mobile_pub), &len)
@@ -670,7 +616,6 @@ const char *link_pairing_handle_client_hello(cJSON *root, char **response_json) 
     }
 
     char *transcript = make_transcript();
-    uint8_t device_sig[PAIRING_SIG_BYTES];
     if (!transcript
         || !sha256_bytes((const uint8_t *)transcript, strlen(transcript),
                          s_transcript_hash)
@@ -678,23 +623,11 @@ const char *link_pairing_handle_client_hello(cJSON *root, char **response_json) 
                              s_transcript_hash_b64, sizeof(s_transcript_hash_b64))
         || !derive_session_keys()) {
         free(transcript);
-        mbedtls_platform_zeroize(device_sig, sizeof(device_sig));
         reset_locked();
         lock_give();
         return "error_pairing_invalid_hello";
     }
     free(transcript);
-
-    if (!pairing_is_community()
-        && (!sign_transcript_ecdsa(device_sig)
-            || !base64url_encode(device_sig, sizeof(device_sig),
-                                 s_device_proof_b64, sizeof(s_device_proof_b64)))) {
-        mbedtls_platform_zeroize(device_sig, sizeof(device_sig));
-        reset_locked();
-        lock_give();
-        return "error_pairing_unavailable";
-    }
-    mbedtls_platform_zeroize(device_sig, sizeof(device_sig));
 
     cJSON *reply = cJSON_CreateObject();
     if (!reply) {
@@ -709,17 +642,13 @@ const char *link_pairing_handle_client_hello(cJSON *root, char **response_json) 
     cJSON_AddStringToObject(reply, "mac", s_mac);
     cJSON_AddStringToObject(reply, "model", PAIRING_MODEL);
     cJSON_AddStringToObject(reply, "firmware_version", s_firmware_version);
-    cJSON_AddStringToObject(reply, "pairing_auth", pairing_auth());
-    cJSON_AddNumberToObject(reply, "pairing_auth_epoch",
-                            pairing_auth_epoch());
+    cJSON_AddStringToObject(reply, "pairing_auth", PAIRING_COMMUNITY_AUTH);
+    cJSON_AddNumberToObject(reply, "pairing_auth_epoch", 0);
     cJSON_AddStringToObject(reply, "pairing_policy", PAIRING_POLICY_BUTTON);
     cJSON_AddStringToObject(reply, "device_pub", s_device_pub_b64);
     cJSON_AddStringToObject(reply, "device_nonce", s_device_nonce_b64);
     cJSON_AddStringToObject(reply, "transcript_hash", s_transcript_hash_b64);
     cJSON_AddStringToObject(reply, "session_id", s_session_id_b64);
-    if (!pairing_is_community()) {
-        cJSON_AddStringToObject(reply, "device_proof", s_device_proof_b64);
-    }
     *response_json = cJSON_PrintUnformatted(reply);
     cJSON_Delete(reply);
     if (!*response_json) {

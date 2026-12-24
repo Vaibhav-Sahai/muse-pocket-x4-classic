@@ -30,7 +30,6 @@ set(GADGET_SRCS
     "button.c"
     "noise_control.cpp"
     "link_pairing.c"
-    "pairing_signer_policy.c"
     "pairing_transcript.c"
     "factory_test.c"
     "pocket_status.cpp"
