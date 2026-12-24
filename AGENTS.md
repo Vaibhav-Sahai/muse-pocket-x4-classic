@@ -36,9 +36,9 @@ Read [README.md](README.md), then the guide relevant to the task:
 
 ## Boundaries that matter
 
-- Build with **ESP-IDF 6.0.1**, target **esp32s3**, and the X4 Classic
-  overlay, which `esp32/tools/pocket/build-classic.sh` selects. A plain
-  `idf.py build` without that overlay is not a supported build.
+- Build with **ESP-IDF 6.0.1**, target **esp32s3**, and the settings in
+  `esp32/sdkconfig.defaults`, using `esp32/tools/pocket/build-classic.sh`. A plain
+  `idf.py build` without that script is not a supported build.
 - Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
   addresses into source, docs, logs or command arguments. Let the user enter
   their own SDK token through the packager's hidden prompt or trusted stdin.

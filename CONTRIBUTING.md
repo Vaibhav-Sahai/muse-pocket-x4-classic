@@ -20,8 +20,9 @@ corrupted images, and the recovery digest. They do not verify a physical panel,
 the Muse service or a real recovery round trip.
 
 For shared SDK changes, run the relevant tests in `esp32/tests` too. The full
-suite compiles host C/C++ harnesses; it needs `cc`, `c++`, `pkg-config`, a host PSA
-Crypto/mbedTLS library, and managed components fetched by an IDF build:
+suite compiles host C/C++ harnesses; it needs `cc`, `c++`, `cmake`, `pkg-config`, a
+host PSA Crypto/mbedTLS library, Python's `cryptography` package, `IDF_PATH` or
+`MBEDTLS_SOURCE_DIR` set, and managed components fetched by an IDF build:
 
 ```sh
 cd esp32

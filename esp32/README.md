@@ -29,7 +29,7 @@ Build from the repository root:
 esp32/tools/pocket/build-classic.sh
 ```
 
-Use **ESP-IDF 6.0.1**. The helper selects the X4 Classic profile, creates an
+Use **ESP-IDF 6.0.1**. The helper uses the settings in `sdkconfig.defaults`, creates an
 uncredentialed application image, and never flashes a reader. A separate
 private-packaging step adds your own Muse SDK token using a hidden prompt.
 

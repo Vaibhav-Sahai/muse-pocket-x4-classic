@@ -78,12 +78,12 @@ caption; Quotes is a dedicated Bottom Right press on the main screen
 | Button | Main screen | Apps / Settings |
 | --- | --- | --- |
 | Side Left | Confirm pairing; retry setup | SDK setup control |
-| Side Right | Open settings | Select the next row/app |
+| Side Right | Open settings | Select the next row/app; from Info or Pomodoro, back to Apps |
 | Power | Clean refresh + info toast; hold 3 seconds to sleep | Launch app / change setting |
 | Bottom Left | Cycle past captions | Previous app/row; Pomodoro reset |
 | Bottom Right | **Quote** (dedicated, instant) | Next app/row; Pomodoro length |
 | Confirm | Open Apps; hold 3 seconds for status + character | Open app / change setting |
-| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return | Exit to main/apps |
+| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return, only while the character is showing | Exit to main/apps |
 
 Holding Back to return uses the same verified-recovery check as the settings
 row; if CrossPoint is not verified, the reader stays in Muse Pocket and says
@@ -103,7 +103,7 @@ separately. SSD1677, UC8179 and UC8279 panel drivers are included and probed,
 but no specific variant has been confirmed on a physical Classic.
 
 Text currently uses an ASCII font: accented characters and emoji appear as `?`.
-Images are black and white with dithering. Sleep preserves the screen but stops
+Images are black and white with dithering. Sleep shows a "Sleeping" screen and stops
 live updates. The character is held in memory and requested again after restart.
 Remote firmware updates are disabled to preserve the CrossPoint recovery slot.
 
