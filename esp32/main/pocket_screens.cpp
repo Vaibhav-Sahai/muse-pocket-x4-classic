@@ -67,7 +67,8 @@ void compose() {
         text(line, 48, 310, 2);
         snprintf(line, sizeof(line), "Connection: %s", connection(state));
         text(line, 48, 362, 2);
-        snprintf(line, sizeof(line), "Muse: %s", title);
+        // The name can be longer than this line has room for, so say how much of it fits.
+        snprintf(line, sizeof(line), "Muse: %.*s", (int)(sizeof(line) - sizeof("Muse: ")), title);
         text(line, 48, 414, 2);
         if (caption_updated_us > 0) {
             int64_t mins = (esp_timer_get_time() - caption_updated_us) / MINUTE_US;
