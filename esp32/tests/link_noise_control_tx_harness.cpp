@@ -39,7 +39,7 @@ static size_t heap_caps_get_largest_free_block(int caps) {
     assert(caps == MALLOC_CAP_DMA);
     return dma_largest;
 }
-static uint64_t esp_timer_get_time() { return now_us; }
+static int64_t esp_timer_get_time() { return static_cast<int64_t>(now_us); }
 static const char *TAG = "test";
 static void log_message(const char *, const char *, ...) {}
 #define ESP_LOGE log_message
@@ -139,13 +139,37 @@ static uint64_t last_busy_us;
 static void idle_wait(esp_tls_t *, uint64_t) { vTaskDelay(1); }   // traffic still recent
 static void stack_monitor_poll(void *) { ++stack_polls; }
 #define ESP_LOGD log_message
+// The receive side: bytes the "server" sent, read by the production frame reader.
+constexpr int ESP_TLS_ERR_SSL_WANT_READ = -100, ESP_TLS_ERR_SSL_WANT_WRITE = -101;
+static bool s_running = true;
+static std::deque<uint8_t> socket_bytes;
+static unsigned pongs_sent;
+static ssize_t esp_tls_conn_read(esp_tls_t *, void *buf, size_t len) {
+    if (socket_bytes.empty()) return ESP_TLS_ERR_SSL_WANT_READ;
+    size_t n = std::min(len, socket_bytes.size());
+    std::copy_n(socket_bytes.begin(), n, static_cast<uint8_t *>(buf));
+    socket_bytes.erase(socket_bytes.begin(), socket_bytes.begin() + n);
+    return static_cast<ssize_t>(n);
+}
+static ssize_t write_all(esp_tls_t *, const uint8_t *data, size_t len) {
+    if (len == 6 && data[0] == 0x8A) ++pongs_sent;
+    return static_cast<ssize_t>(len);
+}
+#include "control_receive.inc"
+static silent_link_check silent_link;
+static uint64_t last_rx_us;
+static uint8_t rx_buf[WS_RX_BUF_SIZE], tf_scratch[SVC_FRAME_SCRATCH], sr_scratch[SVC_FRAME_SCRATCH];
+static char s_pocket_intro_vm[128], s_vm_id[128];
+static int identity;
+static void identity_on_frame(int, const DecodedServiceFrame &) {}
 static bool control_tx_turn(noise_ctrl_session_generation_t session_generation = 1) {
     ClientSession &session = *noise_session;
     esp_tls_t *tls = nullptr;
     void *stack = nullptr;
+    HeaderView hdr_storage[16];
     bool error = false, did = false;
     do {
-#include "control_tx_turn.inc"
+#include "control_turn.inc"
     } while (false);
     return error;
 }
@@ -183,7 +207,10 @@ static void reset_control() {
 #include "control_registration_reset.inc"
     heartbeat_sent = false;
     last_heartbeat_us = 0;
-    last_activity_us = now_us;
+    last_activity_us = last_rx_us = now_us;
+    silent_link = {};
+    socket_bytes.clear();
+    pongs_sent = 0;
 }
 static std::string payload(size_t len) {
     std::string json(len, ' ');
@@ -543,6 +570,116 @@ static void test_poisoned_session() {
     reset_control();
 }
 
+// ---- Silent link: whole loop turns, fed real WebSocket frames ----------------
+
+constexpr uint64_t SECOND = 1000000;
+static void server_sends(uint8_t opcode, const std::vector<uint8_t> &body = {}) {
+    assert(body.size() < 126);
+    socket_bytes.push_back(0x80 | opcode);
+    socket_bytes.push_back(static_cast<uint8_t>(body.size()));
+    socket_bytes.insert(socket_bytes.end(), body.begin(), body.end());
+}
+static void server_sends_pong() { server_sends(0xA); }
+static void server_sends_ping() { server_sends(0x9); }
+static void server_sends_app_data() {
+    uint8_t message[] = {2, 0, 0, 0, '{', '}'};
+    BodyChunkView chunk;
+    chunk.data = ConstByteSpan(message, sizeof(message));
+    uint8_t service[64], envelope[64], sealed[96] = {};
+    auto a = EncodeBodyChunkFrame(1, chunk, ByteSpan(service));
+    assert(a.ok());
+    auto b = EncodeServiceResponseEnvelope(ConstByteSpan(service, a.size()), ByteSpan(envelope));
+    assert(b.ok());
+    TransportFrameView frame;
+    frame.total_chunks = 1;
+    frame.payload = ConstByteSpan(envelope, b.size());
+    auto c = EncodeTransportFrame(frame, ByteSpan(sealed));
+    assert(c.ok());
+    server_sends(0x2, {sealed, sealed + c.size() + Transport::kTagSize});
+}
+// Runs a turn every 100 ms. Returns true if the session asked to reconnect.
+static bool run_for(uint64_t us) {
+    for (uint64_t end = now_us + us; now_us < end;) {
+        now_us += std::min<uint64_t>(SECOND / 10, end - now_us);
+        if (control_tx_turn()) return true;
+    }
+    return false;
+}
+// A fresh session, up to the moment its first ping has gone out.
+static void start_and_ping() {
+    now_us = 9000 * SECOND;
+    reset_control();
+    assert(!run_for(20 * SECOND) && ws_pings == 1);
+}
+// The server answers that ping, then the next one goes out.
+static void arm_and_ping() {
+    start_and_ping();
+    server_sends_pong();
+    assert(!control_tx_turn() && socket_bytes.empty());
+    assert(!run_for(20 * SECOND) && ws_pings == 2);
+}
+static void assert_times_out_after_45_s() {
+    assert(!run_for(45 * SECOND - 1));
+    ++now_us;
+    assert(control_tx_turn());
+}
+static void test_silent_never_armed() {
+    start_and_ping();
+    assert(!run_for(600 * SECOND) && ws_pings == 31);
+}
+static void test_silent_armed() {
+    arm_and_ping();
+    assert_times_out_after_45_s();
+    assert(ws_pings == 4 && now_us - last_rx_us == 65 * SECOND); // three went unanswered
+    // The next session starts unarmed.
+    start_and_ping();
+    assert(!run_for(600 * SECOND));
+}
+static void test_silent_other_frames() {
+    for (auto send : {server_sends_app_data, server_sends_ping}) {
+        // Received while waiting: the wait starts again at the next ping.
+        arm_and_ping();
+        assert(!run_for(44 * SECOND));
+        send();
+        assert(!control_tx_turn() && socket_bytes.empty());
+        const unsigned pings = ws_pings;
+        assert(!run_for(20 * SECOND) && ws_pings == pings + 1);
+        assert_times_out_after_45_s();
+        // On its own it never arms the check.
+        start_and_ping();
+        send();
+        assert(!control_tx_turn() && socket_bytes.empty());
+        assert(!run_for(600 * SECOND));
+    }
+    assert(pongs_sent == 1); // the server's ping was still answered
+}
+static void test_silent_answered() {
+    start_and_ping();
+    for (int i = 0; i < 500; ++i) {
+        server_sends_pong();
+        const unsigned pings = ws_pings;
+        assert(!run_for(20 * SECOND + SECOND / 10) && ws_pings == pings + 1);
+    }
+}
+static void test_silent_late_loop() {
+    // The loop was held up for minutes; the pong had arrived meanwhile.
+    arm_and_ping();
+    server_sends_pong();
+    now_us += 300 * SECOND;
+    assert(!control_tx_turn());
+    // A long outgoing message with nothing coming back: no ping, no wait.
+    start_and_ping();
+    server_sends_pong();
+    assert(!control_tx_turn());
+    queue_result(payload(2 * 1024 * 1024));
+    for (int i = 0; i < 200; ++i) {
+        now_us += SECOND;
+        assert(!control_tx_turn());
+    }
+    assert(control_tx.json && ws_pings == 1);
+    reset_control();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     if (strcmp(argv[1], "heartbeat") == 0) test_heartbeat();
@@ -553,6 +690,11 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[1], "lifecycle") == 0) test_control_lifecycle();
     else if (strcmp(argv[1], "failures") == 0) test_control_failures();
     else if (strcmp(argv[1], "poisoned") == 0) test_poisoned_session();
+    else if (strcmp(argv[1], "silent-never-armed") == 0) test_silent_never_armed();
+    else if (strcmp(argv[1], "silent-armed") == 0) test_silent_armed();
+    else if (strcmp(argv[1], "silent-other-frames") == 0) test_silent_other_frames();
+    else if (strcmp(argv[1], "silent-answered") == 0) test_silent_answered();
+    else if (strcmp(argv[1], "silent-late-loop") == 0) test_silent_late_loop();
     else assert(false);
     cleanup_control();
     drain_stale_results();

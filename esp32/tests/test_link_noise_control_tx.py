@@ -43,12 +43,21 @@ class LinkNoiseControlTxTest(unittest.TestCase):
             start = control.index("struct pending_result {")
             end = control.index("};", start) + 2
             (out / "pending_result.inc").write_text(control[start:end] + "\n")
-            # Execute the actual queue drain, send, health check and keepalive
-            # together. Only RX and WebSocket I/O are omitted.
-            start = control.index("        // TX: keep exactly one control message")
+            # Execute the actual receive, silent-link check, queue drain, send,
+            # health check and keepalive together. Only socket I/O is doubled.
+            start = control.index("        // RX: try to receive a WS frame")
             end = control.index("    s_connected = false;", start)
             end = control.rindex("    }", start, end)
-            (out / "control_tx_turn.inc").write_text(control[start:end])
+            (out / "control_turn.inc").write_text(control[start:end])
+            start = control.index("static constexpr int64_t WS_FRAME_TIMEOUT_US")
+            end = control.index("\n", start) + 1
+            receive = control[start:end]
+            start = control.index("static ssize_t ws_recv_frame_nonblock(")
+            end = control.index("// ---- WebSocket upgrade", start)
+            receive += control[start:end]
+            start = control.index("struct silent_link_check {")
+            end = control.index("static session_result_t run_session(", start)
+            (out / "control_receive.inc").write_text(receive + control[start:end])
             # The sender, with the DMA headroom checks that gate it.
             start = control.index("static bool flush_outbound(")
             end = control.index("// ---- Agent identity", start)
@@ -57,7 +66,13 @@ class LinkNoiseControlTxTest(unittest.TestCase):
                                                       "#define CTRL_BODY_CHUNK_MAX",
                                                       "#define OUT_SVC_SCRATCH",
                                                       "#define OUT_ENV_SCRATCH",
-                                                      "#define KEEPALIVE_INTERVAL_MS")))
+                                                      "#define KEEPALIVE_INTERVAL_MS",
+                                                      "#define PONG_TIMEOUT_MS",
+                                                      "#define SVC_FRAME_SCRATCH",
+                                                      "#define WS_RX_BUF_SIZE",
+                                                      "#define IDENTITY_STREAM_ID",
+                                                      "#define POCKET_INTRO_STREAM_ID",
+                                                      "#define POCKET_STATUS_STREAM_ID")))
             ws_start = control.index("#define WS_BUF_SIZE")
             ws_end = control.index("\n", ws_start)
             constants += "\n" + control[ws_start:ws_end]
@@ -105,6 +120,12 @@ class LinkNoiseControlTxTest(unittest.TestCase):
 
     def test_poisoned_session_is_caught_with_nothing_queued(self):
         self.run_harness("poisoned")
+
+    def test_silent_link_reconnects_only_after_the_server_has_answered_a_ping(self):
+        for case in ("silent-never-armed", "silent-armed", "silent-other-frames",
+                     "silent-answered", "silent-late-loop"):
+            with self.subTest(case=case):
+                self.run_harness(case)
 
     def test_control_prefix_stream_and_no_whole_payload_copy(self):
         self.run_harness("stream")
