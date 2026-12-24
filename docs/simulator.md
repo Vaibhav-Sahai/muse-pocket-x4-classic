@@ -69,7 +69,8 @@ been compared with a physical reader yet, so check a change on one before relyin
 python3 -m unittest discover -s esp32/tools/simulator -p 'test_*.py'
 ```
 
-Put `SANITIZE=1` in front to also look for memory errors. To script the reader yourself:
+Put `SANITIZE=1` in front to also look for memory errors. CI runs the tests both ways for
+every pull request; the `simulator` check is the one with `SANITIZE=1`. To script the reader yourself:
 
 ```python
 from reader import Reader # from esp32/tools/simulator
