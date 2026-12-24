@@ -23,7 +23,7 @@ the **Xteink X4 Classic**, target **esp32s3**.
 
 Build from the repository root with
 `esp32/tools/pocket/build-classic.sh`. The helper uses ESP-IDF 6.0.1 and
-`devices/sdkconfig.xteink-x4-classic`. Add the user's own SDK
+`sdkconfig.defaults`. Add the user's own SDK
 token only afterward with the private packager; never put it in `sdkconfig`.
 
 Install through CrossPoint's **Settings → System → SD Card Firmware Update**,

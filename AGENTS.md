@@ -25,7 +25,7 @@ Read [README.md](README.md), then the guide relevant to the task:
 | `esp32/main/noise_control.cpp` | Paired Muse protocol, command registration, identity and setup request |
 | `esp32/main/image_fetch.c` | Image download and staged completion |
 | `esp32/components/xteink_epd` | Native ESP-IDF compatibility and FreeInk panel drivers |
-| `esp32/devices/sdkconfig.xteink-x4-classic` | X4 Classic build defaults |
+| `esp32/sdkconfig.defaults` | X4 Classic build settings |
 | `esp32/tools/pocket` | Build helper, private packager and focused tests |
 
 ## Boundaries that matter
