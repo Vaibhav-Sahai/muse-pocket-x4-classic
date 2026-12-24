@@ -11,8 +11,8 @@ not the X4 Pro, ordinary X4, X3 or a generic ESP32 board. Read the repository's 
 ## Build or change the firmware
 
 Read `docs/build.md` for toolchain and packaging steps, and `CONTRIBUTING.md` for
-verification. Use ESP-IDF **6.0.1** and `esp32/tools/pocket/build-classic.sh`;
-the default SDK build targets a different chip. Run the focused Pocket tests, relevant SDK
+verification. Use ESP-IDF **6.0.1** and `esp32/tools/pocket/build-classic.sh`,
+which builds with `esp32/sdkconfig.defaults`. Run the focused Pocket tests, relevant SDK
 host tests when shared code changes, and the public-tree check before publishing.
 Preserve upstream license headers and the recovery digest check.
 

@@ -13,7 +13,7 @@ through the rows. Press **Power** to change the selected setting.
 | --- | --- |
 | Refresh | 2, 5, 15 or 30 seconds |
 | Orientation | Normal or flipped |
-| Sleep | Preserve the ink and stop live updates |
+| Sleep | Show a "Sleeping" screen and stop live updates |
 | Return to CrossPoint | Hold Power for 3 seconds to return |
 | Back to Muse | Return to the companion screen |
 
@@ -23,8 +23,9 @@ Refresh and orientation are saved in the separate `muse_pocket` settings area.
 button-only, so functionality lives in small apps instead of touch targets.
 Bottom Left/Right (or Side Right) move through the Apps menu, Confirm or
 Power opens the highlighted app, Back exits. The app registry
-(`esp32/main/pocket_apps.h`) is a plain list, so future mini-apps slot in
-with one entry plus a launch case.
+(`esp32/main/pocket_apps.h`) is a plain list, but a new mini-app also needs
+art and a few other edits: see
+[Adding a mini-app](code-map.md#adding-a-mini-app).
 
 | Mini-app | What it does |
 | --- | --- |
@@ -78,8 +79,8 @@ screen and the Muse-pushed character comes back.
 
 When a new caption arrives on the main screen, the character **waves**:
 a raised-hand overlay with motion arcs animates in the corner of the
-character canvas for about two seconds (six fast-refresh frames), then
-the screen redraws clean. The character pixels are Muse-pushed and
+character canvas for about two seconds (one full refresh, then fast
+ones), then the screen redraws clean. The character pixels are Muse-pushed and
 held in memory, so the wave is drawn around them, never into them. If
 a caption arrives while an app or menu is up, one wave is queued and
 plays when you return to the main screen. No wave while sleeping.
@@ -124,7 +125,8 @@ button-only e-ink device:
 
 ![X4 Classic button flow](images/x4-classic-button-flow.png)
 
-Captions are batched according to the refresh setting. Image changes use a full
+The refresh setting spaces out connection and name changes on the character
+screen; a new caption does not wait for it. Image changes use a full
 refresh; the display also performs a full refresh after ten incremental updates.
 
 ## Commands your Muse can call
