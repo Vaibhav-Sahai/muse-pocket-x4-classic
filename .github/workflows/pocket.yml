@@ -28,6 +28,17 @@ jobs:
         run: |
           source "$IDF_PATH/export.sh"
           esp32/tools/pocket/build-classic.sh
+      - name: Resolved build settings
+        shell: bash
+        run: |
+          # The value every build setting ended up with. The fingerprint changes
+          # only when a value does, so an edit to sdkconfig.defaults that is
+          # meant to change nothing can be checked here.
+          settings=esp32/build-xteink-classic-s3/sdkconfig
+          echo "Settings fingerprint: $(grep '^CONFIG_' "$settings" | sort | sha256sum | cut -d' ' -f1)"
+          echo "::group::All settings"
+          grep '^CONFIG_' "$settings" | sort
+          echo "::endgroup::"
       - name: SDK host tests
         shell: bash
         run: |
