@@ -18,7 +18,7 @@
 #include "image_fetch.h"
 #include "led_status.h"
 #include "sdkconfig.h"
-#include "pocket.h"
+#include "pocket/pocket.h"
 
 #include <stdatomic.h>
 #include <stdint.h>

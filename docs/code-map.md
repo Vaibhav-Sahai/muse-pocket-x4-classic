@@ -12,7 +12,7 @@ Building is in [build.md](build.md). What each button does is in [usage.md](usag
 
 | Area | What it is | Edit it? |
 | --- | --- | --- |
-| `esp32/main/pocket*` | Pocket code: screen, buttons, mini-apps, recovery, token slot | Yes, this is the main place |
+| `esp32/main/pocket/` | Pocket code: screen, buttons, mini-apps, recovery, token slot | Yes, this is the main place |
 | Rest of `esp32/main` | SDK code: Bluetooth setup, Wi-Fi, Muse connection. Pocket additions sit inside `app.c`, `noise_control.cpp` and `image_fetch.c` | Only when needed; run the SDK host tests |
 | `esp32/components/noise_core` | SDK encryption for the Muse connection | No |
 | `esp32/components/product_info` | SDK product details | Rarely |
@@ -28,6 +28,7 @@ Building is in [build.md](build.md). What each button does is in [usage.md](usag
 
 Line counts are approximate and include the header where there is one.
 The compiled list is in `esp32/main/CMakeLists.txt`; a new `.c` or `.cpp` file must be added there.
+Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `esp32/main`.
 
 ### Startup
 
@@ -87,7 +88,7 @@ The compiled list is in `esp32/main/CMakeLists.txt`; a new `.c` or `.cpp` file m
 | `pocket_caption_history.h` | 52 | The last 5 captions |
 | `pocket_pomodoro.h` | 107 | Timer logic |
 | `pixel_font.c`, `.h` | 157 | The bitmap font |
-| `../avatar/happy_anim.c`, `.h` | 74 | Neutral icon, shown until Muse sends a character |
+| `esp32/avatar/happy_anim.c`, `.h` | 74 | Neutral icon, shown until Muse sends a character |
 
 ### Storage and recovery
 
@@ -98,7 +99,7 @@ The compiled list is in `esp32/main/CMakeLists.txt`; a new `.c` or `.cpp` file m
 
 Refresh rate and orientation are saved separately, by `load_settings` and `save_settings` in `pocket_status.cpp`.
 
-Build files in the same folder: `CMakeLists.txt` (source list), `Kconfig.projbuild` (the project's own settings), `idf_component.yml` (external library versions).
+Build files in `esp32/main`: `CMakeLists.txt` (source list), `Kconfig.projbuild` (the project's own settings), `idf_component.yml` (external library versions).
 
 ### Inside the screen code
 

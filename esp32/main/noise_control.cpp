@@ -18,7 +18,7 @@
 #include "noise_control.h"
 #include "stack_monitor.h"
 #include "noise_upgrade.h"
-#include "pocket.h"
+#include "pocket/pocket.h"
 
 #include <cstring>
 #include <cstdlib>

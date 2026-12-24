@@ -39,7 +39,7 @@ Refresh and orientation are saved in the separate `muse_pocket` settings area.
 button-only, so functionality lives in small apps instead of touch targets.
 Bottom Left/Right (or Side Right) move through the Apps menu, Confirm or
 Power opens the highlighted app, Back exits. The app registry
-(`esp32/main/pocket_apps.h`) is a plain list, but a new mini-app also needs
+(`esp32/main/pocket/pocket_apps.h`) is a plain list, but a new mini-app also needs
 art and a few other edits: see
 [Adding a mini-app](code-map.md#adding-a-mini-app).
 

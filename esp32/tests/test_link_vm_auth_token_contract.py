@@ -135,7 +135,7 @@ class NoLegacyCredentialLintTest(unittest.TestCase):
     """
 
     def test_no_legacy_credential_exists_anywhere_in_the_firmware(self) -> None:
-        sources = sorted(MAIN.glob("*.[ch]")) + sorted(MAIN.glob("*.cpp"))
+        sources = sorted(MAIN.rglob("*.[ch]")) + sorted(MAIN.rglob("*.cpp"))
         self.assertTrue(sources)
         for path in sources:
             self.assertIsNone(

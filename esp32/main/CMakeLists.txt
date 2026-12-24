@@ -32,14 +32,14 @@ set(GADGET_SRCS
     "link_pairing.c"
     "pairing_transcript.c"
     "factory_test.c"
-    "pocket_status.cpp"
-    "pocket_buttons.cpp"
-    "pocket_actions.cpp"
-    "pocket_screens.cpp"
-    "pocket_draw.cpp"
-    "pocket_render.cpp"
-    "pocket_recovery.c"
-    "pocket_token.c"
+    "pocket/pocket_status.cpp"
+    "pocket/pocket_buttons.cpp"
+    "pocket/pocket_actions.cpp"
+    "pocket/pocket_screens.cpp"
+    "pocket/pocket_draw.cpp"
+    "pocket/pocket_render.cpp"
+    "pocket/pocket_recovery.c"
+    "pocket/pocket_token.c"
 )
 
 set(GADGET_REQUIRES

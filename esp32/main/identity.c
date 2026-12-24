@@ -17,7 +17,7 @@
 
 #include "sdkconfig.h"
 #include "identity.h"
-#include "pocket.h"
+#include "pocket/pocket.h"
 
 #include <stdio.h>
 #include <ctype.h>
