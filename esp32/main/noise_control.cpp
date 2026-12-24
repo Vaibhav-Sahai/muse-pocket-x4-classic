@@ -79,6 +79,9 @@ static constexpr int64_t POCKET_ASK_MIN_GAP_US = 15000000;
 #define RECONNECT_DELAY_STEP_MS   250
 // 20 s: a proxy or NAT on the way may drop a connection that is quiet for longer.
 #define KEEPALIVE_INTERVAL_MS     20000
+// A ping goes out after 20 s idle, so 45 s more without an answer is about 65 s
+// of silence and three unanswered pings.
+#define PONG_TIMEOUT_MS           45000
 #define IDLE_QUIET_MS             50      // quiet this long,
 #define IDLE_POLL_MS              10      // then wait on the socket at most this long
 #define STABLE_SESSION_MS         30000
@@ -391,7 +394,8 @@ static ssize_t ws_recv_frame(esp_tls_t *tls, uint8_t *buf, size_t buf_cap) {
   } // for (;;)
 }
 
-// Non-blocking variant: returns -2 when no data is available.
+// Non-blocking variant: returns -2 when no data is available, -3 for a ping
+// (already answered) and -4 for a pong.
 static ssize_t ws_recv_frame_nonblock(esp_tls_t *tls, uint8_t *buf, size_t cap) {
     int64_t deadline = esp_timer_get_time() + WS_FRAME_TIMEOUT_US;
     if (!s_running) return -1;
@@ -487,9 +491,9 @@ static ssize_t ws_recv_frame_nonblock(esp_tls_t *tls, uint8_t *buf, size_t cap) 
         memset(pong_hdr + 2, 0, 4); // mask key = 0
         write_all(tls, pong_hdr, 6);
         if (plen > 0) write_all(tls, buf, plen);
-        return -3; // control frame: no app data, but the peer is alive
+        return -3; // ping: no app data, but the peer is alive
     }
-    if (opcode == 0xA) return -3; // pong: reply to our keepalive ping
+    if (opcode == 0xA) return -4; // pong: reply to our keepalive ping
 
     (void)fin;
     return static_cast<ssize_t>(plen);
@@ -1501,6 +1505,22 @@ static void idle_wait(esp_tls_t *tls, uint64_t last_busy_us) {
     lwip_select(fd + 1, &rd, nullptr, nullptr, &tv);
 }
 
+// Notices a server that has stopped answering while the socket stays open.
+// It only counts after the server has answered a ping in this session: one that
+// never sends pongs is left alone, or it would reconnect forever.
+struct silent_link_check {
+    bool pong_seen = false;
+    uint64_t waiting_since_us = 0;  // oldest unanswered ping; 0 = not waiting
+
+    void ping_sent(uint64_t now_us) { if (!waiting_since_us) waiting_since_us = now_us; }
+    void frame_received() { waiting_since_us = 0; }  // any frame shows the link works
+    void pong_received() { pong_seen = true; }
+    bool timed_out(uint64_t now_us) const {
+        return pong_seen && waiting_since_us
+            && now_us - waiting_since_us >= static_cast<uint64_t>(PONG_TIMEOUT_MS) * 1000;
+    }
+};
+
 static session_result_t run_session(stack_monitor_t *stack) {
     session_result_t result = SESSION_FAILED;
     uint8_t *ws_buf = nullptr, *rx_buf = nullptr;
@@ -1657,6 +1677,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
     // last_rx_us tracks inbound liveness (app frames + keepalive pongs),
     // distinct from last_activity_us which also counts our TX.
     uint64_t last_rx_us = last_activity_us;
+    silent_link_check silent_link;
     bool heartbeat_sent = false;
     uint64_t last_heartbeat_us = 0;
 
@@ -1723,6 +1744,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
             did = true;
             last_activity_us = esp_timer_get_time();
             last_rx_us = last_activity_us;
+            silent_link.frame_received();
 
             auto inbound = session.ProcessInboundWebSocketPayload(
                 ConstByteSpan(rx_buf, static_cast<size_t>(n)),
@@ -1782,13 +1804,24 @@ static session_result_t run_session(stack_monitor_t *stack) {
             ESP_LOGW(TAG, "rx error");
             error = true;
             break;
-        } else if (n == -3) {
+        } else if (n == -3 || n == -4) {
             // Control frame (ping/pong) — no app data, but the peer answered,
             // so the connection is bidirectionally alive. Reset RX liveness.
             last_rx_us = esp_timer_get_time();
             last_activity_us = last_rx_us;
+            silent_link.frame_received();
+            if (n == -4) silent_link.pong_received();
         }
         // n == -2: no data available, continue
+
+        // Checked right after reading, so an answer that was already waiting in
+        // the socket always counts, however long this loop was held up.
+        if (silent_link.timed_out(esp_timer_get_time())) {
+            ESP_LOGW(TAG, "nothing received for %llus; reconnecting",
+                     (unsigned long long)((esp_timer_get_time() - last_rx_us) / 1000000));
+            error = true;
+            break;
+        }
 
         // TX: keep exactly one control message in flight across loop turns.
         // A paused slot prevents dequeue/serialization of the next result.
@@ -1880,6 +1913,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
                 }
                 ESP_LOGD(TAG, "keepalive ping sent");
                 last_activity_us = esp_timer_get_time();
+                silent_link.ping_sent(last_activity_us);
                 did = true;
             }
         }
