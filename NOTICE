@@ -14,6 +14,13 @@ The upstream license-excluded Jollybot art is omitted and replaced with original
 neutral display icons. The SDK's code, tools and profiles for other boards have
 been removed.
 
+"Plushie" is this project's name for a picture that you supply for your own build,
+with esp32/tools/gen_plushie.py. The name does not refer to Meta's Jollybot, no
+Jollybot art is included here, and Muse Pocket is not made or endorsed by Meta.
+If the picture you use is someone else's character, Jollybot included, their
+rights in it still apply: do not commit or share the result, or firmware that
+contains it.
+
 esp32/components/xteink_epd contains a pinned MIT subset of FreeInk:
 https://github.com/Free-Ink/freeink-sdk
 Commit: 6af90c4c50b4e067516bb4c344bb686a26f1da52
