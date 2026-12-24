@@ -46,14 +46,7 @@ static const char *TAG = "link.tun";
 // full TCP-window worth of packets plus end-of-burst tail. On targets
 // without PSRAM (e.g. ESP32-C5 DevKit) drop to 32 slots = 48 KB so we
 // don't starve internal SRAM.
-#if CONFIG_SPIRAM
 #define TX_QUEUE_DEPTH 128
-#else
-// Without PSRAM these slots eat internal SRAM that mbedtls / WiFi need.
-// 16 * 1500 = 24 KB. Below this the burst tail starts dropping packets,
-// but better that than starving the TLS handshake.
-#define TX_QUEUE_DEPTH 16
-#endif
 #define TX_SLOT_SIZE   1500
 #define TX_TASK_STACK  4096
 #define TX_TASK_PRIO   5

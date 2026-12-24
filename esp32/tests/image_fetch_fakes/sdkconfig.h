@@ -15,6 +15,3 @@
  */
 
 #pragma once
-
-#define CONFIG_HOMEHUB_DISPLAY 1
-#define CONFIG_HOMEHUB_DISPLAY_COMMANDS 1

@@ -42,11 +42,6 @@ extern "C" {
 #include "cJSON.h"
 #include "led_status.h"
 #include "ota.h"
-#if CONFIG_MUSE_ENABLED
-extern "C" {
-#include "muse_state.h"
-}
-#endif
 }
 
 #include <xplat/noise/core/ClientSession.h>
@@ -64,7 +59,6 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 #define CTRL_STREAM_ID   1
 // One-shot GET /identity for the agent's name (TUNNEL_STREAM_ID is 2).
 #define IDENTITY_STREAM_ID 3
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #define POCKET_INTRO_STREAM_ID 4
 // Once per boot/paired Muse; reconnects retain the display and do not post again.
 static char s_pocket_intro_vm[128] = {};
@@ -73,15 +67,10 @@ static char s_pocket_intro_vm[128] = {};
 #define POCKET_STATUS_STREAM_ID 5
 static std::atomic<int> s_pocket_status_pending{0}; // 0 none, 1 caption, 2 caption+character
 static std::atomic<int64_t> s_pocket_status_last_us{0};
-#endif
 // Without include_markdown the identity reply is ~3 KB of JSON, mostly avatar
 // asset paths. Held only until it is parsed.
 #define IDENTITY_BODY_MAX  8192
-#if CONFIG_HOMEHUB_SHOW_AGENT_NAME
 #define SHOW_AGENT_NAME 1
-#else
-#define SHOW_AGENT_NAME 0
-#endif
 
 #define RECONNECT_MIN_MS          1000
 #define RECONNECT_MAX_MS          15000
@@ -99,11 +88,7 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 // voice notes and chat history cross this session, and the whole session has
 // to fit in what internal RAM Wi-Fi, TLS and the display leave, so the buffers
 // below are smaller.
-#if CONFIG_MUSE_ENABLED && !CONFIG_SPIRAM && !CONFIG_HOMEHUB_TUNNEL
-#define SMALL_CONTROL_SESSION 1
-#else
 #define SMALL_CONTROL_SESSION 0
-#endif
 
 // Max inbound service frame scratch. Daemon control responses are modest JSON,
 // but the tunnel stream (multiplexed on this session) carries ~8 KB IP-packet
@@ -127,11 +112,7 @@ static std::atomic<int64_t> s_pocket_status_last_us{0};
 // outbound frames are bounded by OUT_ENV_SCRATCH and inbound ones by
 // SVC_FRAME_SCRATCH (the decrypted frame must fit there), so without PSRAM use
 // buffers just large enough for those plus framing and the AEAD tag.
-#if CONFIG_SPIRAM
 #define WS_BUF_SIZE ClientSession::kMaxOutboundWebSocketPayloadSize
-#else
-#define WS_BUF_SIZE (SMALL_CONTROL_SESSION ? 7 * 1024 : 16 * 1024)
-#endif
 // Inbound WebSocket frames: SVC_FRAME_SCRATCH plus framing and the AEAD tag.
 #define WS_RX_BUF_SIZE (SMALL_CONTROL_SESSION ? 11 * 1024 : WS_BUF_SIZE)
 
@@ -160,27 +141,8 @@ static bool s_heartbeat_registered = false;
 static TaskHandle_t s_task = nullptr;
 
 #define NOISE_CTRL_STACK 12288
-#if CONFIG_MUSE_ENABLED && CONFIG_SPIRAM
-// Muse's display and audio leave internal RAM fragmented by the time a session
-// starts, often without a 12 KB block for this stack. Hold one from boot and
-// hand it over just before the task is created. The idle task frees a
-// deleted session task's stack, so let it run before either step.
-static void *s_stack_reserve;
-static void reserve_stack(void) {
-    vTaskDelay(pdMS_TO_TICKS(20));
-    if (!s_stack_reserve) {
-        s_stack_reserve = heap_caps_malloc(NOISE_CTRL_STACK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    }
-}
-static void release_stack(void) {
-    vTaskDelay(pdMS_TO_TICKS(20));
-    free(s_stack_reserve);
-    s_stack_reserve = nullptr;
-}
-#else
 static void reserve_stack(void) {}
 static void release_stack(void) {}
-#endif
 static SemaphoreHandle_t s_connect_mutex = nullptr;
 // Only the single Noise session task advances this nonzero generation.
 static noise_ctrl_session_generation_t s_session_generation_counter = 0;
@@ -900,206 +862,9 @@ static bool tunnel_send_body(void *vctx, const uint8_t *data, size_t len) {
 // ---- Extra daemon requests (noise_ctrl_req_*) --------------------------------
 
 // Only Muse opens these; Link-only gateways get the empty stubs below.
-#if CONFIG_MUSE_ENABLED
-
-// Stream ids from here up belong to these requests; lower ids are Link's own.
-#define REQ_STREAM_BASE 16
-#define REQ_MAX_STREAMS 3
-#define REQ_QUEUE_LEN   6
-#define REQ_MAX_HEADERS 6
-// Body bytes queued at once. Without PSRAM a larger backlog leaves no block big
-// enough for mbedTLS's per-write record buffer, and the session drops.
-#define REQ_QUEUE_BYTES (SMALL_CONTROL_SESSION ? 4096 : 16384)
-// Largest free block a request send needs: the TLS record plus overhead.
-#define REQ_TLS_BLOCK   (CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN + 512)
-
-enum class req_op_kind : uint8_t { Open, Body, Cancel };
-
-// Queued by any task for the session task. Open packs
-// "verb\0path\0name\0value\0...\0" into data; Body carries the bytes.
-struct req_op {
-    req_op_kind kind;
-    bool end_body;
-    int64_t id;
-    uint8_t *data;
-    size_t len;
-    noise_ctrl_req_cb cb;
-    void *ctx;
-};
-
-struct req_stream {
-    int64_t id;  // 0: free
-    noise_ctrl_req_cb cb;
-    void *ctx;
-};
-
-static QueueHandle_t s_req_q = nullptr;
-static std::atomic<uint32_t> s_req_next_id{REQ_STREAM_BASE};
-// Payload bytes waiting in s_req_q. Sending frees them, so the DMA gate counts
-// them as free: otherwise a burst of queued chunks can hold free RAM under the
-// reserve and stall the very sends that would release it.
-static std::atomic<int32_t> s_req_queued_bytes{0};
-
-static bool req_take(req_op *op) {
-    if (xQueueReceive(s_req_q, op, 0) != pdTRUE) return false;
-    s_req_queued_bytes -= (int32_t)op->len;
-    return true;
-}
-
-// Queues op, counting its payload first so a quick dequeue can't go negative.
-static bool req_put(const req_op &op, TickType_t wait) {
-    s_req_queued_bytes += (int32_t)op.len;
-    if (xQueueSend(s_req_q, &op, wait) == pdTRUE) return true;
-    s_req_queued_bytes -= (int32_t)op.len;
-    return false;
-}
-// Session-task-owned.
-static req_stream s_req_streams[REQ_MAX_STREAMS];
-
-static req_stream *req_find(int64_t id) {
-    for (auto &s : s_req_streams) {
-        if (s.id == id) return &s;
-    }
-    return nullptr;
-}
-
-static void req_drop(req_op &op) {
-    if (op.kind == req_op_kind::Open) op.cb(op.ctx, -1, nullptr, 0, true);
-    free(op.data);
-}
-
-static void req_fail(req_stream *s) {
-    req_stream gone = *s;
-    *s = {};
-    gone.cb(gone.ctx, -1, nullptr, 0, true);
-}
-
-// The session is gone, and every request with it.
-static void req_end_all(void) {
-    req_op op;
-    while (req_take(&op)) req_drop(op);
-    for (auto &s : s_req_streams) {
-        if (s.id) req_fail(&s);
-    }
-}
-
-static bool req_open(esp_tls_t *tls, ClientSession &session, req_op &op,
-                     uint8_t *svc_scratch, uint8_t *env_scratch, uint8_t *ws_buf) {
-    req_stream *slot = req_find(0);
-    if (!slot) {
-        ESP_LOGW(TAG, "request %lld: no free stream", (long long)op.id);
-        req_drop(op);
-        return true;
-    }
-    const char *verb = reinterpret_cast<const char *>(op.data);
-    const char *path = verb + strlen(verb) + 1;
-    HeaderView hdrs[REQ_MAX_HEADERS];
-    size_t nh = 0;
-    for (const char *p = path + strlen(path) + 1; *p && nh < REQ_MAX_HEADERS;) {
-        const char *v = p + strlen(p) + 1;
-        hdrs[nh++] = {StringView(p), StringView(v)};
-        p = v + strlen(v) + 1;
-    }
-    ApplicationRequestView req;
-    req.verb = StringView(verb);
-    req.path = StringView(path);
-    req.headers = Span<const HeaderView>(hdrs, nh);
-    req.end_body = op.end_body;
-    auto sws = session.StartOutboundApplicationRequest(
-        ServiceType::Daemon, op.id, req,
-        ByteSpan(svc_scratch, OUT_SVC_SCRATCH),
-        ByteSpan(env_scratch, OUT_ENV_SCRATCH));
-    if (!sws.ok()) {
-        ESP_LOGW(TAG, "request %lld: %s %s failed: %s", (long long)op.id, verb, path,
-                 sws.status().str());
-        req_drop(op);
-        return true;
-    }
-    ESP_LOGD(TAG, "request %lld: %s %s", (long long)op.id, verb, path);
-    *slot = {op.id, op.cb, op.ctx};
-    free(op.data);
-    return flush_outbound(tls, session, ws_buf);
-}
-
-// Sends at most one queued request operation per loop turn. False only if the
-// transport failed.
-static bool req_pump_tx(esp_tls_t *tls, ClientSession &session,
-                        uint8_t *svc_scratch, uint8_t *env_scratch,
-                        uint8_t *ws_buf, bool *did) {
-    // The loop turns every tick; the heap checks below walk the heap, so only
-    // when there is something to send.
-    if (!uxQueueMessagesWaiting(s_req_q)) return true;
-    int32_t queued = s_req_queued_bytes;
-    if (!noise_tx_has_dma_headroom_reclaiming(queued > 0 ? (size_t)queued : 0)
-        || !noise_tx_has_contiguous_dma_headroom()) return true;
-    if (SMALL_CONTROL_SESSION
-        && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < REQ_TLS_BLOCK) return true;
-    req_op op;
-    if (!req_take(&op)) return true;
-    *did = true;
-    if (op.kind == req_op_kind::Open) {
-        return req_open(tls, session, op, svc_scratch, env_scratch, ws_buf);
-    }
-    req_stream *s = req_find(op.id);
-    bool ok = true;
-    if (s && op.kind == req_op_kind::Body) {
-        BodyChunkView chunk;
-        chunk.data = ConstByteSpan(op.data, op.len);
-        chunk.end_body = op.end_body;
-        auto sws = session.StartOutboundBodyChunk(
-            ServiceType::Daemon, op.id, chunk,
-            ByteSpan(svc_scratch, OUT_SVC_SCRATCH),
-            ByteSpan(env_scratch, OUT_ENV_SCRATCH));
-        if (sws.ok()) {
-            ok = flush_outbound(tls, session, ws_buf);
-        } else {
-            ESP_LOGW(TAG, "request %lld: body chunk failed: %s", (long long)op.id,
-                     sws.status().str());
-            req_fail(s);
-        }
-    } else if (s) {
-        *s = {};
-        ResetView rv{ResetCode::Cancelled, StringView("cancelled")};
-        auto sws = session.StartOutboundReset(
-            ServiceType::Daemon, op.id, rv,
-            ByteSpan(svc_scratch, OUT_SVC_SCRATCH),
-            ByteSpan(env_scratch, OUT_ENV_SCRATCH));
-        if (sws.ok()) ok = flush_outbound(tls, session, ws_buf);
-    }
-    free(op.data);
-    return ok;
-}
-
-// Request stream frames never affect the control session. Frames for a
-// cancelled request are dropped. False if the frame isn't on a request stream.
-static bool req_on_frame(const DecodedServiceFrame &frame) {
-    if (frame.stream_id < REQ_STREAM_BASE) return false;
-    req_stream *s = req_find(frame.stream_id);
-    if (!s) return true;
-    req_stream cur = *s;
-    if (frame.kind == ServiceFrameKind::Response) {
-        if (frame.response.end_body) *s = {};
-        cur.cb(cur.ctx, frame.response.status, frame.response.body.data(),
-               frame.response.body.size(), frame.response.end_body);
-    } else if (frame.kind == ServiceFrameKind::BodyChunk) {
-        if (frame.body_chunk.end_body) *s = {};
-        cur.cb(cur.ctx, 0, frame.body_chunk.data.data(),
-               frame.body_chunk.data.size(), frame.body_chunk.end_body);
-    } else if (frame.kind == ServiceFrameKind::Reset) {
-        ESP_LOGW(TAG, "server reset request %lld", (long long)frame.stream_id);
-        req_fail(s);
-    }
-    return true;
-}
-
-static void req_init(void) {
-    s_req_q = xQueueCreate(REQ_QUEUE_LEN, sizeof(req_op));
-}
-#else
 static void req_init(void) {}
 static void req_end_all(void) {}
 static bool req_on_frame(const DecodedServiceFrame &) { return false; }
-#endif  // CONFIG_MUSE_ENABLED
 
 // ---- Agent identity ----------------------------------------------------------
 
@@ -1186,7 +951,6 @@ static void identity_on_frame(identity_fetch &f, const DecodedServiceFrame &fram
     }
 }
 
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 // Match the SDK's Linux send_chat protocol over this already paired session.
 static bool pocket_chat_request(esp_tls_t* tls, ClientSession& session,
                                 uint8_t* svc, uint8_t* env, uint8_t* ws,
@@ -1244,9 +1008,6 @@ extern "C" int pocket_request_caption(int kind) {
     s_pocket_status_pending.store(kind);
     return 0;
 }
-#else
-extern "C" int pocket_request_caption(int) { return 1; }
-#endif
 
 // ---- JSON message builders -------------------------------------------------
 
@@ -1323,7 +1084,6 @@ static char *build_register_json(void) {
         cJSON_GetObjectItem(commands, "device.discover"), "timeout_ms", 90000);
 #endif
 
-#if CONFIG_HOMEHUB_DISPLAY_COMMANDS
     int disp_w, disp_h;
     if (led_status_display_info(&disp_w, &disp_h)) {
         // The agent prepares images from this, so it states the bit depth.
@@ -1336,14 +1096,7 @@ static char *build_register_json(void) {
                  "device if needed and centred across, or raw RGB565 (high "
                  "byte first, %d bytes per row).%s Plain http:// uses the least "
                  "device memory. Replies when the image is drawn. Hides the "
-#if CONFIG_HOMEHUB_LED_BACKEND_MUSE
-                 "avatar until display.show_animation, a tap or the talk button. "
-                 "Some Muse screens are round and cut off the corners, so keep "
-                 "the subject in the middle. A JPEG as large as the screen "
-                 "looks best.",
-#else
                  "%s until display.show_animation.",
-#endif
                  disp_w, disp_h,
                  mono ? "black and white e-paper screen, 1 bit per pixel"
                       : "colour screen, 16 bits per pixel (RGB565)",
@@ -1357,13 +1110,9 @@ static char *build_register_json(void) {
                         "whole screen rather than several parts. The image "
                         "stays on screen without power."
                       : ""
-#if !CONFIG_HOMEHUB_LED_BACKEND_MUSE
                  , mono ? "status screen" : "animation"
-#endif
                  );
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         snprintf(desc,sizeof(desc),"Draw the character in a 480x480 canvas on the portrait X4 Classic e-paper screen. Caption, name and connection remain visible. Use a baseline JPEG URL or raw big-endian RGB565 (960 bytes per row). Black-and-white line art works best; gray is dithered. The device refreshes once after downloading.");
-#endif
         cJSON *url_required = cJSON_CreateObject();
         cJSON_AddItemToObject(url_required, "url",
                               string_param("http:// or https:// URL of the image."));
@@ -1371,12 +1120,7 @@ static char *build_register_json(void) {
         cJSON *top_param = cJSON_CreateObject();
         cJSON_AddStringToObject(top_param, "type", "integer");
         cJSON_AddStringToObject(top_param, "description",
-#if CONFIG_HOMEHUB_LED_BACKEND_MUSE
-                                "Row to draw the top of the image at; by default a JPEG "
-                                "is centred down the screen and raw data starts at 0.");
-#else
                                 "Row to draw the top of the image at; default 0.");
-#endif
         cJSON_AddItemToObject(url_optional, "row", top_param);
         add_command(commands, "display.draw_url", desc, url_required, url_optional);
         cJSON_AddNumberToObject(
@@ -1388,39 +1132,6 @@ static char *build_register_json(void) {
                            "the agent's name.",
                     nullptr, nullptr);
     }
-#endif
-
-#if CONFIG_HOMEHUB_VOICE
-    cJSON *volume_optional = cJSON_CreateObject();
-    cJSON *volume_param = cJSON_CreateObject();
-    cJSON_AddStringToObject(volume_param, "type", "integer");
-    cJSON_AddStringToObject(volume_param, "description",
-                            "Speaker volume, 0 to 100; kept across restarts.");
-    cJSON_AddItemToObject(volume_optional, "volume", volume_param);
-    add_command(commands, "voice.configure",
-                "Set the speaker volume for spoken replies. Without volume, "
-                "reports the current one.",
-                nullptr, volume_optional);
-#endif
-
-#if CONFIG_HOMEHUB_SENSECAP_SENSORS
-    add_command(commands, "sensors.read",
-                "Read the air sensors: CO2 in ppm, the tVOC index (1-500, 100 "
-                "is typical), temperature in degrees Celsius and relative "
-                "humidity in percent. Each reading has its age in seconds; a "
-                "sensor with no recent reading is null. Temperature and "
-                "humidity need the Grove AHT20 plugged in.",
-                nullptr, nullptr);
-#endif
-
-#if CONFIG_MUSE_WATCHER_CAMERA
-    add_command(commands, "camera.capture",
-                "Capture one still JPEG frame from the SenseCAP Watcher camera. "
-                "The frame is returned as base64 only when this command is explicitly invoked.",
-                nullptr, nullptr);
-    cJSON_AddNumberToObject(
-        cJSON_GetObjectItem(commands, "camera.capture"), "timeout_ms", 30000);
-#endif
 
     if (ota_is_enabled()) {
         cJSON *ota_required = cJSON_CreateObject();
@@ -1438,11 +1149,9 @@ static char *build_register_json(void) {
                     ota_required, ota_optional);
     }
 
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     cJSON* status_required=cJSON_CreateObject();
     cJSON_AddItemToObject(status_required,"text",string_param("Current activity or status, up to 240 UTF-8 bytes. Use plain ASCII for this pixel font."));
     add_command(commands,"pocket.set_status","Update the caption below the character. The character remains visible. Send meaningful updates; the device batches screen refreshes.",status_required,nullptr);
-#endif
     cJSON_AddItemToObject(params, "commands_v2", commands);
     cJSON_AddItemToObject(root, "params", params);
 
@@ -1554,17 +1263,6 @@ static void send_device_health(
                             heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     cJSON *battery_pct = nullptr, *battery_mv = nullptr;
     cJSON *charging = nullptr, *usb_power = nullptr;
-#if CONFIG_MUSE_ENABLED
-    muse_power_t power = muse_state_power();
-    if (power.battery_pct >= 0) {
-        battery_pct = cJSON_CreateNumber(power.battery_pct);
-        if (power.battery_mv > 0) {
-            battery_mv = cJSON_CreateNumber(power.battery_mv);
-        }
-        charging = cJSON_CreateBool(power.charging);
-    }
-    usb_power = cJSON_CreateBool(power.usb);
-#endif
     cJSON_AddItemToObject(metrics, "battery_pct",
                           battery_pct ? battery_pct : cJSON_CreateNull());
     cJSON_AddItemToObject(metrics, "battery_mv",
@@ -1874,9 +1572,7 @@ static session_result_t run_session(stack_monitor_t *stack) {
     noise_ctrl_session_generation_t session_generation = 0;
     pending_json_body control_tx;
     identity_fetch identity = {};
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     bool pocket_intro_requested=false;
-#endif
 
     // 1. TLS connect
     esp_tls_t *tls = esp_tls_init();
@@ -2052,7 +1748,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
         }
 
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         if(!pocket_intro_requested&&s_register_acked&&strcmp(s_pocket_intro_vm,s_vm_id)!=0) {
             pocket_intro_requested=true;
             if(!pocket_intro_request(tls,session,svc_scratch,env_scratch,ws_buf)) {
@@ -2090,7 +1785,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
                                     POCKET_STATUS_STREAM_ID,message))
                 ESP_LOGW(TAG,"Muse Pocket status request failed to send");
         }
-#endif
 
         // Once registration is acked, bring up the tunnel stream (once).
 #if CONFIG_HOMEHUB_TUNNEL
@@ -2127,7 +1821,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
                     // One of Muse's extra requests.
                 } else if (frame.stream_id == IDENTITY_STREAM_ID) {
                     identity_on_frame(identity, frame);
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
                 } else if(frame.stream_id==POCKET_INTRO_STREAM_ID) {
                     // Chat body chunks are not device command frames.
                     if(frame.kind==ServiceFrameKind::Response) {
@@ -2141,7 +1834,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
                        (frame.response.status<200||frame.response.status>=300))
                         ESP_LOGW(TAG,"Muse Pocket status request refused: %d",
                                  frame.response.status);
-#endif
                 } else if (frame.kind == ServiceFrameKind::BodyChunk) {
                     if (is_tunnel) {
                         noise_tunnel_on_inbound(frame.body_chunk.data.data(),
@@ -2262,20 +1954,6 @@ static session_result_t run_session(stack_monitor_t *stack) {
                 clear_pending_json_body(control_tx);
             }
         }
-
-#if CONFIG_MUSE_ENABLED
-        {
-            bool sent = false;
-            if (!req_pump_tx(tls, session, svc_scratch, env_scratch, ws_buf, &sent)) {
-                error = true;
-                break;
-            }
-            if (sent) {
-                did = true;
-                last_activity_us = esp_timer_get_time();
-            }
-        }
-#endif
 
         // Retry opening the tunnel stream if it went down while control is up
         // (e.g. transient backend 503). Rate-limited internally. Only after the
@@ -2507,68 +2185,3 @@ extern "C" void noise_ctrl_send_command_result(
     }
     queue_result(session_generation, request_id, result);
 }
-
-#if CONFIG_MUSE_ENABLED
-extern "C" int64_t noise_ctrl_req_open(const char *verb, const char *path,
-                                       const char *const *headers, bool end_body,
-                                       noise_ctrl_req_cb cb, void *ctx) {
-    if (!s_req_q || !s_connected || !verb || !path || !cb) return 0;
-    size_t n = 0, len = strlen(verb) + strlen(path) + 3;
-    for (const char *const *h = headers; h && *h; h++, n++) len += strlen(*h) + 1;
-    if (n % 2 || n / 2 > REQ_MAX_HEADERS) return 0;
-    char *blob = static_cast<char *>(malloc(len));
-    if (!blob) return 0;
-    char *p = blob;
-    const char *first[] = {verb, path};
-    for (const char *str : first) {
-        size_t l = strlen(str) + 1;
-        memcpy(p, str, l);
-        p += l;
-    }
-    for (const char *const *h = headers; h && *h; h++) {
-        size_t l = strlen(*h) + 1;
-        memcpy(p, *h, l);
-        p += l;
-    }
-    *p = '\0';
-    int64_t id = s_req_next_id.fetch_add(1);
-    req_op op = {req_op_kind::Open, end_body, id,
-                 reinterpret_cast<uint8_t *>(blob), len, cb, ctx};
-    if (!req_put(op, 0)) {
-        free(blob);
-        return 0;
-    }
-    return id;
-}
-
-extern "C" bool noise_ctrl_req_send(int64_t id, const void *data, size_t len,
-                                    bool end_body, int wait_ms) {
-    if (!s_req_q || id < REQ_STREAM_BASE) return false;
-    uint8_t *copy = static_cast<uint8_t *>(malloc(len ? len : 1));
-    if (!copy) return false;
-    if (len) memcpy(copy, data, len);
-    req_op op = {req_op_kind::Body, end_body, id, copy, len, nullptr, nullptr};
-    int64_t deadline = esp_timer_get_time() + (int64_t)wait_ms * 1000;
-    while (s_req_queued_bytes > 0
-           && s_req_queued_bytes + (int32_t)len > REQ_QUEUE_BYTES) {
-        int64_t left = deadline - esp_timer_get_time();
-        if (left <= 0) {
-            free(copy);
-            return false;
-        }
-        vTaskDelay(pdMS_TO_TICKS(5) ? pdMS_TO_TICKS(5) : 1);
-    }
-    int64_t left = deadline - esp_timer_get_time();
-    if (!req_put(op, left > 0 ? pdMS_TO_TICKS(left / 1000) : 0)) {
-        free(copy);
-        return false;
-    }
-    return true;
-}
-
-extern "C" void noise_ctrl_req_cancel(int64_t id) {
-    if (!s_req_q || id < REQ_STREAM_BASE) return;
-    req_op op = {req_op_kind::Cancel, false, id, nullptr, 0, nullptr, nullptr};
-    req_put(op, pdMS_TO_TICKS(100));
-}
-#endif  // CONFIG_MUSE_ENABLED

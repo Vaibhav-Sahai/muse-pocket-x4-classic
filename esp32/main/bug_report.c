@@ -85,11 +85,7 @@ static void secure_zero(void *value, size_t len) {
 }
 
 static void *log_buffer_alloc(size_t len) {
-#if CONFIG_SPIRAM
     return heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-#else
-    return malloc(len);
-#endif
 }
 
 static const char *reset_reason_name(esp_reset_reason_t reason) {

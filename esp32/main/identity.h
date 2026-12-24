@@ -27,5 +27,6 @@ const char *identity_node_id(void);
 const char *identity_ble_name(void);
 const char *identity_mac(void);
 const char *identity_device_id(void);
-// The maker's SDK token (CONFIG_GADGET_SDK_TOKEN), or NULL when the build has none.
+// The user's SDK token, patched into the private image at packaging
+// (pocket_token.c), or NULL when the image has none.
 const char *identity_sdk_token(void);

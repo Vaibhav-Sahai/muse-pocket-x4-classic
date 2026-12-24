@@ -68,7 +68,6 @@ class LinkEndpointLifecycleTest(unittest.TestCase):
 #include <string.h>
 #include "vm_api.h"
 #include "diagnostic_log.h"
-#define CONFIG_MUSE_ENABLED 0
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGE(...) ((void)0)
 #define ESP_OK 0

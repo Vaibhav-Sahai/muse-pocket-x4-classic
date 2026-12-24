@@ -30,34 +30,10 @@ if(NOT CONFIG_LWIP_TCP_SND_BUF_DEFAULT EQUAL 16384 OR
         "ESP32 Device SDK requires TCP send buffer and receive window 16384 for DMA headroom. ${GADGET_CONFIG_REGEN_HINT}")
 endif()
 
-# A token from gadgets.muse.ai is mgst_ plus 43 canonical base64url characters.
-# Manufacturer builds pair with fleet attestation instead.
-if("${CONFIG_GADGET_SDK_TOKEN}" STREQUAL "")
-    if(CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC)
-        message(STATUS "Muse Pocket SDK token is injected only when packaging the private app image.")
-    elseif(NOT CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH)
-        message(WARNING
-            "No SDK token: set CONFIG_GADGET_SDK_TOKEN (idf.py menuconfig > ESP32 Device SDK) "
-            "to the token from gadgets.muse.ai. Gadgets without one will stop pairing.")
-    endif()
-else()
-    string(LENGTH "${CONFIG_GADGET_SDK_TOKEN}" GADGET_SDK_TOKEN_LENGTH)
-    if(NOT GADGET_SDK_TOKEN_LENGTH EQUAL 48 OR
-       NOT CONFIG_GADGET_SDK_TOKEN MATCHES "^mgst_[A-Za-z0-9_-]*[AEIMQUYcgkosw048]$")
-        message(FATAL_ERROR
-            "CONFIG_GADGET_SDK_TOKEN is not a valid SDK token. Copy it again from gadgets.muse.ai.")
-    endif()
-endif()
-
-# Manufacturer attestation must remain inaccessible to unsigned firmware.
-# Community pairing is independent of logging, OTA signing, and board selection.
-if(CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH)
-    if(NOT CONFIG_SECURE_BOOT)
-        message(FATAL_ERROR
-            "The hardware eFuse pairing key requires Secure Boot. ${GADGET_CONFIG_REGEN_HINT}")
-    endif()
-    if(NOT CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH EQUAL 1)
-        message(FATAL_ERROR
-            "Manufacturer pairing builds must use production epoch 1. ${GADGET_CONFIG_REGEN_HINT}")
-    endif()
+# Muse Pocket supports one board: the X4 Classic's ESP32-S3 with PSRAM. The
+# display code allocates its frame buffers from PSRAM and assumes this wiring.
+if(NOT CONFIG_IDF_TARGET_ESP32S3 OR NOT CONFIG_SPIRAM)
+    message(FATAL_ERROR
+        "Muse Pocket builds only for the Xteink X4 Classic (ESP32-S3 with PSRAM). "
+        "Build with esp32/tools/pocket/build-classic.sh. ${GADGET_CONFIG_REGEN_HINT}")
 endif()

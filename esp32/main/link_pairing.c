@@ -81,7 +81,7 @@ static pairing_signer_t s_signer = PAIRING_SIGNER_UNRESOLVED;
 
 static const char *s_node_id = "";
 // Borrowed like the other identity strings: set once before BLE starts and
-// pointing at static storage (the CONFIG_GADGET_SDK_TOKEN literal).
+// pointing at static storage (the token slot in pocket_token.c).
 static const char *s_sdk_token;
 static const char *s_device_id = "";
 static const char *s_mac = "";
@@ -338,43 +338,8 @@ static bool parse_u64_decimal(const char *s, uint64_t *out) {
 }
 
 static pairing_signer_t resolve_pairing_signer(void) {
-#if !defined(CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH)
     ESP_LOGI(TAG, "community pairing: no manufacturer attestation");
     return PAIRING_SIGNER_COMMUNITY;
-#else
-    int configured_block = CONFIG_HOMEHUB_PAIRING_ECDSA_EFUSE_BLOCK;
-    if (configured_block < EFUSE_BLK_KEY0
-        || configured_block >= EFUSE_BLK_KEY_MAX) {
-        ESP_LOGE(TAG, "pairing eFuse block %d is outside the key-block range",
-                 configured_block);
-        return PAIRING_SIGNER_UNAVAILABLE;
-    }
-
-    esp_efuse_block_t block = (esp_efuse_block_t)configured_block;
-    bool block_unused = esp_efuse_key_block_unused(block);
-    esp_efuse_purpose_t purpose = esp_efuse_get_key_purpose(block);
-    bool read_protected = esp_efuse_get_key_dis_read(block);
-    bool write_protected = esp_efuse_get_key_dis_write(block);
-    bool purpose_locked = esp_efuse_get_keypurpose_dis_write(block);
-    pairing_signer_t signer = pairing_signer_classify(
-        block_unused, purpose == ESP_EFUSE_KEY_PURPOSE_ECDSA_KEY,
-        read_protected, write_protected, purpose_locked);
-
-    if (signer == PAIRING_SIGNER_COMMUNITY) {
-        ESP_LOGW(TAG, "pairing eFuse block %d is completely unused; "
-                      "community pairing only", configured_block);
-    } else if (signer == PAIRING_SIGNER_EFUSE) {
-        ESP_LOGI(TAG, "pairing signer: protected eFuse block %d (production epoch %d)",
-                 configured_block, CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH);
-    } else {
-        ESP_LOGE(TAG, "pairing eFuse block %d is neither unused nor a fully protected "
-                      "ECDSA key (purpose=%d read=%d write=%d purpose_lock=%d); "
-                      "refusing community fallback",
-                 configured_block, (int)purpose, read_protected, write_protected,
-                 purpose_locked);
-    }
-    return signer;
-#endif
 }
 
 static pairing_signer_t pairing_signer(void) {
@@ -420,108 +385,20 @@ static char *make_transcript(void) {
                                     PAIRING_POLICY_BUTTON, &fields);
 }
 
-#if defined(CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH) && defined(ESP_ECDSA_DRIVER_ENABLED)
-// Call only after pairing_signer() selects the fully protected eFuse state.
-static bool hardware_sign_hash(const uint8_t hash[HASH_BYTES],
-                               uint8_t out_sig[PAIRING_SIG_BYTES]) {
-    if (psa_crypto_init() != PSA_SUCCESS) {
-        ESP_LOGE(TAG, "psa_crypto_init failed");
-        return false;
-    }
-
-    esp_ecdsa_opaque_key_t opaque_key = {0};
-    opaque_key.curve = ESP_ECDSA_CURVE_SECP256R1;
-    opaque_key.efuse_block = (uint8_t)CONFIG_HOMEHUB_PAIRING_ECDSA_EFUSE_BLOCK;
-
-    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
-    psa_set_key_bits(&attr, 256);
-    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH);
-    psa_set_key_algorithm(&attr, PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256));
-    psa_set_key_lifetime(&attr, PSA_KEY_LIFETIME_ESP_ECDSA_VOLATILE);
-
-    psa_key_id_t key_id = 0;
-    psa_status_t st = psa_import_key(&attr, (const uint8_t *)&opaque_key,
-                                     sizeof(opaque_key), &key_id);
-    if (st != PSA_SUCCESS) {
-        ESP_LOGE(TAG, "eFuse ECDSA key import failed: %d", (int)st);
-        return false;
-    }
-
-    // Sign twice and require byte-identical output. The fleet scalar is shared
-    // across every unit, so a randomized (non-RFC-6979) nonce would risk
-    // exposing it, and a successful sign alone cannot prove determinism. Two
-    // identical deterministic signatures over the same hash confirm the
-    // peripheral really is in deterministic mode; if they differ (or either
-    // sign fails) we fail closed and never emit a proof, rather than risk the
-    // shared key. Signatures are public, so a plain memcmp is fine.
-    size_t sig_len = 0;
-    size_t sig_len2 = 0;
-    uint8_t sig2[PAIRING_SIG_BYTES];
-    st = psa_sign_hash(key_id, PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256),
-                       hash, HASH_BYTES,
-                       out_sig, PAIRING_SIG_BYTES, &sig_len);
-    psa_status_t st2 = psa_sign_hash(key_id,
-                                     PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256),
-                                     hash, HASH_BYTES,
-                                     sig2, PAIRING_SIG_BYTES, &sig_len2);
-    psa_destroy_key(key_id);
-    bool ok = st == PSA_SUCCESS && st2 == PSA_SUCCESS
-              && sig_len == PAIRING_SIG_BYTES && sig_len2 == PAIRING_SIG_BYTES
-              && memcmp(out_sig, sig2, PAIRING_SIG_BYTES) == 0;
-    mbedtls_platform_zeroize(sig2, sizeof(sig2));
-    if (!ok) {
-        ESP_LOGE(TAG, "eFuse ECDSA sign failed or non-deterministic "
-                      "(st=%d st2=%d)", (int)st, (int)st2);
-        mbedtls_platform_zeroize(out_sig, PAIRING_SIG_BYTES);
-        return false;
-    }
-    return true;
-}
-#endif
-
 // Only a protected manufacturer key signs an official v5 transcript. Signing
 // errors never select community authentication; the mode is fixed before hello.
 static bool sign_transcript_ecdsa(uint8_t out_sig[PAIRING_SIG_BYTES]) {
     if (pairing_signer() != PAIRING_SIGNER_EFUSE) return false;
-#if defined(CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH) && defined(ESP_ECDSA_DRIVER_ENABLED)
-    return hardware_sign_hash(s_transcript_hash, out_sig);
-#else
     (void)out_sig;
     ESP_LOGE(TAG, "hardware ECDSA sign not enabled");
     return false;
-#endif
 }
 
 const char *link_pairing_sign_factory_test(void) {
 #if !defined(ESP_ECDSA_DRIVER_ENABLED)
     return "NO FUSE DRIVER";
-#elif !defined(CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH)
-    return "NO MANUFACTURER ATTESTATION";
 #else
-    pairing_signer_t signer = pairing_signer();
-    if (signer == PAIRING_SIGNER_COMMUNITY) {
-        return "EMPTY FUSE";
-    }
-    if (signer != PAIRING_SIGNER_EFUSE) {
-        return "INVALID FUSE";
-    }
-
-    uint8_t hash[HASH_BYTES];
-    uint8_t sig[PAIRING_SIG_BYTES];
-    if (!sha256_bytes((const uint8_t *)"FACTORY-TEST", 12, hash)
-        || !hardware_sign_hash(hash, sig)) {
-        mbedtls_platform_zeroize(hash, sizeof(hash));
-        mbedtls_platform_zeroize(sig, sizeof(sig));
-        return "SIGN FAILED";
-    }
-
-    static char hex[PAIRING_SIG_BYTES * 2 + 1];
-    for (size_t i = 0; i < PAIRING_SIG_BYTES; i++)
-        snprintf(hex + i * 2, 3, "%02x", sig[i]);
-    mbedtls_platform_zeroize(hash, sizeof(hash));
-    mbedtls_platform_zeroize(sig, sizeof(sig));
-    return hex;
+    return "NO MANUFACTURER ATTESTATION";
 #endif
 }
 

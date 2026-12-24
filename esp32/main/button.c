@@ -34,13 +34,6 @@ static const char *TAG = "link.button";
 static button_cb s_short_press_cb = NULL;
 static button_cb s_double_press_cb = NULL;
 static button_cb s_long_press_cb = NULL;
-#if CONFIG_HOMEHUB_VOICE
-static volatile button_press_cb s_press_cb = NULL;
-
-void button_set_press_cb(button_press_cb cb) {
-    s_press_cb = cb;
-}
-#endif
 
 static void button_task(void *arg) {
     stack_monitor_t stack = STACK_MONITOR_INIT;
@@ -49,9 +42,6 @@ static void button_task(void *arg) {
     bool fired = false;
     int click_count = 0;
     int64_t last_release = 0;
-#if CONFIG_HOMEHUB_VOICE
-    bool claimed = false;
-#endif
 
     while (1) {
         bool pressed = (gpio_get_level(BTN_GPIO) == 0);
@@ -59,19 +49,6 @@ static void button_task(void *arg) {
         if (pressed && !was_pressed) {
             press_start = esp_timer_get_time();
             fired = false;
-#if CONFIG_HOMEHUB_VOICE
-            button_press_cb press_cb = s_press_cb;
-            claimed = press_cb && press_cb(true);
-            if (claimed) {
-                // Not a tap or hold, and it ends any pending double click.
-                fired = true;
-                click_count = 0;
-            }
-        } else if (!pressed && was_pressed && claimed) {
-            claimed = false;
-            button_press_cb press_cb = s_press_cb;
-            if (press_cb) press_cb(false);
-#endif
         } else if (pressed && !fired) {
             int64_t held_ms = (esp_timer_get_time() - press_start) / 1000;
             if (held_ms >= LONG_PRESS_MS) {

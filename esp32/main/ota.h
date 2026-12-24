@@ -36,7 +36,7 @@ typedef struct {
 // `user` is the pointer passed to ota_start (caller-owned).
 typedef void (*ota_status_cb)(const ota_event_t *ev, void *user);
 
-// Whether this build accepts OTA updates (CONFIG_HOMEHUB_OTA_ENABLED).
+// Whether this build accepts OTA updates. Muse Pocket never does.
 bool ota_is_enabled(void);
 
 // Download a firmware image from `url` (HTTPS) with the streaming esp_https_ota

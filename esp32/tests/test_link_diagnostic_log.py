@@ -113,16 +113,7 @@ class LinkDiagnosticLogHarnessTest(unittest.TestCase):
         )
 
     def test_secret_bearing_http_content_is_not_logged(self) -> None:
-        ota = (ROOT / "main" / "ota.c").read_text()
         control = (ROOT / "main" / "noise_control.cpp").read_text()
-        for forbidden in (
-            "response header: %s: %s",
-            "response body prefix",
-            "final_url=%s",
-            'request: %s %s',
-            "format_url_for_log",
-        ):
-            self.assertNotIn(forbidden, ota)
         self.assertNotIn("upgrade rejected: '%.*s'", control)
         self.assertIn("upgrade rejected: status %.3s", control)
         # The overflow path reads the same response buffer, so it is held to the
@@ -132,20 +123,10 @@ class LinkDiagnosticLogHarnessTest(unittest.TestCase):
         self.assertIn("upgrade response too large: status %.3s", control)
         self.assertNotIn("%.*s", control)
         kconfig = (ROOT / "main" / "Kconfig.projbuild").read_text()
-        self.assertNotIn("full OTA\n            signed URLs", kconfig)
-        self.assertIn("signed URL query parameters", kconfig)
         self.assertIn("arbitrary response bodies", kconfig)
 
     def test_support_relevant_failure_paths_use_normal_logs(self) -> None:
-        ota = (ROOT / "main" / "ota.c").read_text()
         wifi = (ROOT / "main" / "wifi_mgr.c").read_text()
-        for message in (
-            "could not read image descriptor: %s",
-            "incomplete image received",
-            "could not start OTA: %s",
-            "could not start OTA task",
-        ):
-            self.assertIn(message, ota)
         self.assertIn("disconnected reason=%u", wifi)
 
 

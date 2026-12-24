@@ -270,7 +270,15 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
     return true;
 }
 
-void led_status_draw_done(void) {
+// The Pocket display stages an image and shows it only once it is complete.
+void pocket_image_begin(void) {
+}
+
+void pocket_image_abort(void) {
+}
+
+bool pocket_image_complete(void) {
+    return true;
 }
 
 JRESULT jd_prepare(JDEC *jd, UINT (*infunc)(JDEC *, BYTE *, UINT), void *pool,
