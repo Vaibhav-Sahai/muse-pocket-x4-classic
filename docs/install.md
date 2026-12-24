@@ -58,7 +58,7 @@ minutes. Initial Muse pairing does not need to finish within that time.
 5. Select your Wi-Fi network and complete setup.
 
 Once connected, the name comes from your paired Muse. The reader asks that Muse
-to send its character and a status caption. If only the neutral icon appears,
+to send its character and a status caption. If only the default character appears,
 see [display troubleshooting](usage.md#troubleshooting).
 
 ## Return to CrossPoint

@@ -3,6 +3,9 @@
 #if __has_include("private/plushie.inc")
 // Your own plushie, made by tools/gen_plushie.py. Git ignores it.
 #include "private/plushie.inc"
+#elif __has_include("plushie.inc")
+// Meta's Jollybot, which the license above does not cover. See NOTICE.
+#include "plushie.inc"
 #else
 // RGB565 big-endian palette: white background, black foreground.
 const uint16_t happy_anim_palette[2] = {0xffff, 0x0000};

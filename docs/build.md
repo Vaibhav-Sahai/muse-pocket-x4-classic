@@ -39,12 +39,15 @@ version check, firmware version number and separate build directory.
 It does **not** flash the device. A new checkout fetches its managed
 dependencies during the first build, so that step needs Internet access.
 
-### Show a plushie
+### Change the plushie
 
-Until Muse sends its character, the reader shows a neutral icon, and the same
-icon with its eyes closed on the Sleeping screen. Your own build can show a
-plushie instead, made from a GIF of pixel art that you supply. It needs
-[Pillow](https://pypi.org/project/pillow/):
+Until Muse sends its character, the reader shows a plushie, and the same one asleep
+on the Sleeping screen. It is Meta's Jollybot: Meta owns the rights to it, and this
+project's license does not cover it. To build with a neutral icon instead, delete
+`esp32/avatar/plushie.inc`.
+
+Your own build can also show your own plushie, made from a GIF of pixel art that you
+supply. It needs [Pillow](https://pypi.org/project/pillow/):
 
 ```sh
 python3 esp32/tools/gen_plushie.py /path/to/your-own.gif 0 12
@@ -54,8 +57,7 @@ The numbers are the frames to use when awake and asleep, counted from 0. Then
 build as above. The start of the script says what the GIF has to look like.
 
 The result stays in `esp32/avatar/private`, which Git ignores. Delete that folder
-to go back to the neutral icon. "Plushie" does not refer to Meta's Jollybot, and no
-Jollybot art is included here. If your picture is someone else's character, keep
+to go back. If your picture is someone else's character, keep
 the result, and any firmware built with it, to yourself. See [NOTICE](../NOTICE).
 
 ## 3. Add your SDK token locally

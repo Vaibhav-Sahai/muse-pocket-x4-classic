@@ -10,16 +10,19 @@ Muse Pocket changes add X4 Classic display/controls, preserved-image recovery,
 local private token packaging, generic companion initialization and public docs.
 Modified inherited source files carry a Muse Pocket modification notice.
 New Muse Pocket source, docs and neutral placeholder art use Apache-2.0.
-The upstream license-excluded Jollybot art is omitted and replaced with original
-neutral display icons. The SDK's code, tools and profiles for other boards have
-been removed.
+The SDK's code, tools and profiles for other boards have been removed.
 
-"Plushie" is this project's name for a picture that you supply for your own build,
-with esp32/tools/gen_plushie.py. The name does not refer to Meta's Jollybot, no
-Jollybot art is included here, and Muse Pocket is not made or endorsed by Meta.
-If the picture you use is someone else's character, Jollybot included, their
-rights in it still apply: do not commit or share the result, or firmware that
-contains it.
+esp32/avatar/plushie.inc, the default character, is Jollybot. Jollybot belongs to
+Meta Platforms, Inc., which owns the rights to it. The two pictures were made from
+the art in the Muse Gadget SDK, reduced to four grays. The Apache License does not
+cover them, in the SDK or here, and this project cannot give you any right to use
+them: that is for Meta to give. Delete the file to build with the original neutral
+icon instead. Muse Pocket is not made or endorsed by Meta.
+
+"Plushie" is only this project's name for the default character. You can use your
+own picture with esp32/tools/gen_plushie.py. If it is someone else's character,
+their rights in it still apply: do not commit or share the result, or firmware
+that contains it.
 
 esp32/components/xteink_epd contains a pinned MIT subset of FreeInk:
 https://github.com/Free-Ink/freeink-sdk
