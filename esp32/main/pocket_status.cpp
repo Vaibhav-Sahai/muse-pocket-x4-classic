@@ -136,10 +136,35 @@ void notify() {
     }
 }
 
+// Holds the UI lock until the end of the enclosing block.
+struct Locked {
+    Locked() {
+        xSemaphoreTake(lock_, portMAX_DELAY);
+    }
+
+    ~Locked() {
+        xSemaphoreGive(lock_);
+    }
+
+    Locked(const Locked &) = delete;
+    Locked &operator=(const Locked &) = delete;
+};
+
+// Run `body` while holding the UI lock and return what it returns.
+// The lock is not recursive: `body` must not call anything that takes it.
+template <typename Body> auto locked(Body body) {
+    Locked hold;
+    return body();
+}
+
+// Change UI state under the lock, then ask for a redraw.
+template <typename Change> void update(Change change) {
+    locked(change);
+    notify();
+}
+
 uint32_t request_frame() {
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    uint32_t ticket = ++requested_frame;
-    xSemaphoreGive(lock_);
+    uint32_t ticket = locked([&] { return ++requested_frame; });
     notify();
     return ticket;
 }
@@ -147,9 +172,7 @@ uint32_t request_frame() {
 bool await_frame(uint32_t ticket) {
     int64_t deadline = esp_timer_get_time() + FRAME_TIMEOUT_US;
     while (esp_timer_get_time() < deadline) {
-        xSemaphoreTake(lock_, portMAX_DELAY);
-        bool done = finished_frame >= ticket;
-        xSemaphoreGive(lock_);
+        bool done = locked([&] { return finished_frame >= ticket; });
         if (done) {
             return bus.healthy();
         }
@@ -576,10 +599,10 @@ void render_task(void *) {
                            full ? freeink::RefreshMode::Full : freeink::RefreshMode::Fast, true);
             if (bus.healthy()) {
                 memcpy(shown, frame, FRAME);
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                refreshes = full ? 0 : refreshes + 1;
-                last_draw_us = now;
-                xSemaphoreGive(lock_);
+                locked([&] {
+                    refreshes = full ? 0 : refreshes + 1;
+                    last_draw_us = now;
+                });
             }
         }
         if (go_to_sleep) {
@@ -591,9 +614,7 @@ void render_task(void *) {
             pinMode(PIN_SD_POWER, OUTPUT);
             digitalWrite(PIN_SD_POWER, HIGH);
         }
-        xSemaphoreTake(lock_, portMAX_DELAY);
-        finished_frame = ticket;
-        xSemaphoreGive(lock_);
+        locked([&] { finished_frame = ticket; });
         xSemaphoreGive(image_done);
         if (go_to_sleep) {
             vTaskSuspend(nullptr);
@@ -602,10 +623,10 @@ void render_task(void *) {
 }
 
 void sleep_now() {
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    sleeping = true;
-    force_full = true;
-    xSemaphoreGive(lock_);
+    locked([&] {
+        sleeping = true;
+        force_full = true;
+    });
     if (!await_frame(request_frame())) {
         ESP_LOGE(TAG, "sleep screen or panel power-down failed; leaving recovery buttons active");
         return;
@@ -621,44 +642,49 @@ void sleep_now() {
 }
 
 void activate_settings_row() {
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    switch (selected_row) {
-    case ROW_REFRESH:
-        for (int i = 0; i < 4; ++i) {
-            if (cadence == cadences[i]) {
-                cadence = cadences[(i + 1) % 4];
-                break;
+    bool go_to_sleep = false;
+    {
+        Locked hold;
+        switch (selected_row) {
+        case ROW_REFRESH:
+            for (int i = 0; i < 4; ++i) {
+                if (cadence == cadences[i]) {
+                    cadence = cadences[(i + 1) % 4];
+                    break;
+                }
             }
+            save_settings();
+            break;
+        case ROW_ORIENTATION:
+            flipped = !flipped;
+            force_full = true;
+            save_settings();
+            break;
+        case ROW_SLEEP:
+            go_to_sleep = true;
+            break;
+        case ROW_RECOVERY: // Recovery requires a deliberate hold, never a tap.
+            snprintf(toast, sizeof(toast), "%s",
+                     recovery ? "Hold POWER to return to CrossPoint"
+                              : "CrossPoint not verified - cannot return");
+            toast_until_us = esp_timer_get_time() + TOAST_US;
+            break;
+        case ROW_BACK:
+            settings_open = false;
+            force_full = true;
+            if (pending_wave && !sleeping) {
+                pending_wave = false;
+                wave_until_us = esp_timer_get_time() + WAVE_US;
+                wave_phase = 0;
+                wave_phase_us = esp_timer_get_time();
+            }
+            break;
         }
-        save_settings();
-        break;
-    case ROW_ORIENTATION:
-        flipped = !flipped;
-        force_full = true;
-        save_settings();
-        break;
-    case ROW_SLEEP:
-        xSemaphoreGive(lock_);
+    }
+    if (go_to_sleep) {
         sleep_now();
         return;
-    case ROW_RECOVERY: // Recovery requires a deliberate hold, never a tap.
-        snprintf(toast, sizeof(toast), "%s",
-                 recovery ? "Hold POWER to return to CrossPoint"
-                          : "CrossPoint not verified - cannot return");
-        toast_until_us = esp_timer_get_time() + TOAST_US;
-        break;
-    case ROW_BACK:
-        settings_open = false;
-        force_full = true;
-        if (pending_wave && !sleeping) {
-            pending_wave = false;
-            wave_until_us = esp_timer_get_time() + WAVE_US;
-            wave_phase = 0;
-            wave_phase_us = esp_timer_get_time();
-        }
-        break;
     }
-    xSemaphoreGive(lock_);
     notify();
 }
 
@@ -666,11 +692,10 @@ void activate_settings_row() {
 // (active-low; FreeInk XTEINK_X4_CLASSIC and PapyriX kX4ClassicProfile agree).
 // Side Left GPIO0 stays with the SDK setup button; side Right/Power above.
 void show_toast(const char *msg) {
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    snprintf(toast, sizeof(toast), "%s", msg);
-    toast_until_us = esp_timer_get_time() + TOAST_US;
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        snprintf(toast, sizeof(toast), "%s", msg);
+        toast_until_us = esp_timer_get_time() + TOAST_US;
+    });
 }
 
 void ask_muse(int kind) { // one of POCKET_ASK_STATUS ... POCKET_ASK_BRIEF
@@ -681,32 +706,34 @@ void ask_muse(int kind) { // one of POCKET_ASK_STATUS ... POCKET_ASK_BRIEF
 }
 
 void show_quote() { // local, offline: cute/ironic reading quote as caption
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    active_app = POCKET_APP_QUOTES;
-    force_full = true;
-    quote_index = pocket_quote_next(quote_index, esp_random());
-    snprintf(status, sizeof(status), "%s", pocket_quotes[quote_index]);
-    history_age = 0; // Bottom Left still starts from the newest Muse caption
-    last_status_us = esp_timer_get_time();
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        active_app = POCKET_APP_QUOTES;
+        force_full = true;
+        quote_index = pocket_quote_next(quote_index, esp_random());
+        snprintf(status, sizeof(status), "%s", pocket_quotes[quote_index]);
+        history_age = 0; // Bottom Left still starts from the newest Muse caption
+        last_status_us = esp_timer_get_time();
+    });
 }
 
 void show_older_caption() { // cycle newest -> older -> newest ...
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    int count = caption_history.count;
+    int count;
+    {
+        Locked hold;
+        count = caption_history.count;
+        if (count > 0) {
+            active_app = POCKET_APP_HISTORY;
+            force_full = true;
+            history_age = (history_age + 1) % count;
+            snprintf(status, sizeof(status), "%s",
+                     pocket_caption_history_get(&caption_history, history_age));
+            last_status_us = esp_timer_get_time();
+        }
+    }
     if (count == 0) {
-        xSemaphoreGive(lock_);
         show_toast("No captions yet");
         return;
     }
-    active_app = POCKET_APP_HISTORY;
-    force_full = true;
-    history_age = (history_age + 1) % count;
-    snprintf(status, sizeof(status), "%s",
-             pocket_caption_history_get(&caption_history, history_age));
-    last_status_us = esp_timer_get_time();
-    xSemaphoreGive(lock_);
     char msg[48];
     if (history_age == 0) {
         snprintf(msg, sizeof(msg), "Latest caption");
@@ -717,11 +744,15 @@ void show_older_caption() { // cycle newest -> older -> newest ...
 }
 
 void show_info_toast() { // battery, connection, caption freshness
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    int bat = battery;
-    led_state_t s = state;
-    int64_t updated = caption_updated_us;
-    xSemaphoreGive(lock_);
+    int bat;
+    led_state_t s;
+    int64_t updated;
+    {
+        Locked hold;
+        bat = battery;
+        s = state;
+        updated = caption_updated_us;
+    }
     char msg[64];
     char age[24] = "";
     if (updated > 0) {
@@ -745,29 +776,27 @@ void show_info_toast() { // battery, connection, caption freshness
 // Show a main-layout app: its graphic fills the character canvas until
 // BACK returns to the character. Caption updates keep the graphic.
 void show_app(pocket_app_id_t id) {
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    current_view = VIEW_MAIN;
-    active_app = id;
-    force_full = true;
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        current_view = VIEW_MAIN;
+        active_app = id;
+        force_full = true;
+    });
 }
 
 // Back to the character on the main screen; wave once if a caption
 // arrived while an app/view was up.
 void exit_to_main() {
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    current_view = VIEW_MAIN;
-    active_app = -1;
-    force_full = true;
-    if (pending_wave && !sleeping) {
-        pending_wave = false;
-        wave_until_us = esp_timer_get_time() + WAVE_US;
-        wave_phase = 0;
-        wave_phase_us = esp_timer_get_time();
-    }
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        current_view = VIEW_MAIN;
+        active_app = -1;
+        force_full = true;
+        if (pending_wave && !sleeping) {
+            pending_wave = false;
+            wave_until_us = esp_timer_get_time() + WAVE_US;
+            wave_phase = 0;
+            wave_phase_us = esp_timer_get_time();
+        }
+    });
 }
 
 void launch_app(pocket_app_id_t id) {
@@ -794,33 +823,30 @@ void launch_app(pocket_app_id_t id) {
         show_older_caption();
         break;
     case POCKET_APP_POMODORO:
-        xSemaphoreTake(lock_, portMAX_DELAY);
-        if (!pomodoro_ready) {
-            pocket_pomodoro_init(&pomodoro);
-            pomodoro_ready = true;
-        }
-        current_view = VIEW_POMO;
-        active_app = -1;
-        force_full = true;
-        xSemaphoreGive(lock_);
-        notify();
+        update([&] {
+            if (!pomodoro_ready) {
+                pocket_pomodoro_init(&pomodoro);
+                pomodoro_ready = true;
+            }
+            current_view = VIEW_POMO;
+            active_app = -1;
+            force_full = true;
+        });
         break;
     case POCKET_APP_INFO:
-        xSemaphoreTake(lock_, portMAX_DELAY);
-        current_view = VIEW_INFO;
-        active_app = -1;
-        force_full = true;
-        xSemaphoreGive(lock_);
-        notify();
+        update([&] {
+            current_view = VIEW_INFO;
+            active_app = -1;
+            force_full = true;
+        });
         break;
     case POCKET_APP_SETTINGS:
-        xSemaphoreTake(lock_, portMAX_DELAY);
-        current_view = VIEW_MAIN;
-        active_app = -1;
-        settings_open = true;
-        selected_row = 0;
-        xSemaphoreGive(lock_);
-        notify();
+        update([&] {
+            current_view = VIEW_MAIN;
+            active_app = -1;
+            settings_open = true;
+            selected_row = 0;
+        });
         break;
     }
 }
@@ -829,39 +855,23 @@ void launch_app(pocket_app_id_t id) {
 void on_bottom_tap(bool in_menu, int button) {
     if (in_menu) {
         if (button == BUTTON_BOTTOM_RIGHT) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            selected_row = (selected_row + 1) % MENU_ROWS;
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] { selected_row = (selected_row + 1) % MENU_ROWS; });
         } else if (button == BUTTON_BOTTOM_LEFT) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            selected_row = (selected_row + MENU_ROWS - 1) % MENU_ROWS;
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] { selected_row = (selected_row + MENU_ROWS - 1) % MENU_ROWS; });
         } else if (button == BUTTON_CONFIRM) {
             activate_settings_row();
         } else if (button == BUTTON_BACK) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            settings_open = false;
-            xSemaphoreGive(lock_);
+            locked([&] { settings_open = false; });
             exit_to_main();
         }
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    view_t view = current_view;
-    xSemaphoreGive(lock_);
+    view_t view = locked([&] { return current_view; });
     if (view == VIEW_APPS) {
         if (button == BUTTON_BOTTOM_RIGHT) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            selected_app = pocket_app_nav(selected_app, +1);
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] { selected_app = pocket_app_nav(selected_app, +1); });
         } else if (button == BUTTON_BOTTOM_LEFT) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            selected_app = pocket_app_nav(selected_app, -1);
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] { selected_app = pocket_app_nav(selected_app, -1); });
         } else if (button == BUTTON_CONFIRM) {
             launch_app(pocket_apps[selected_app].id);
         } else if (button == BUTTON_BACK) {
@@ -869,10 +879,7 @@ void on_bottom_tap(bool in_menu, int button) {
         }
     } else if (view == VIEW_INFO) {
         if (button == BUTTON_BACK) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            current_view = VIEW_APPS;
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] { current_view = VIEW_APPS; });
         } else if (button == BUTTON_CONFIRM) {
             launch_app(POCKET_APP_STATUS);
         } else if (button == BUTTON_BOTTOM_RIGHT) {
@@ -885,24 +892,23 @@ void on_bottom_tap(bool in_menu, int button) {
     } else if (view == VIEW_POMO) {
         int64_t now_ms = esp_timer_get_time() / 1000;
         const char *feedback = nullptr;
-        xSemaphoreTake(lock_, portMAX_DELAY);
-        if (button == BUTTON_CONFIRM) {
-            pocket_pomodoro_confirm(&pomodoro, now_ms);
-        } else if (button == BUTTON_BOTTOM_LEFT) {
-            pocket_pomodoro_reset(&pomodoro);
-            feedback = "Timer reset";
-        } else if (button == BUTTON_BOTTOM_RIGHT) {
-            if (pomodoro.phase == POCKET_POMO_IDLE) {
-                pocket_pomodoro_adjust(&pomodoro);
-            } else {
-                feedback = "Focus length: set while Ready";
+        update([&] {
+            if (button == BUTTON_CONFIRM) {
+                pocket_pomodoro_confirm(&pomodoro, now_ms);
+            } else if (button == BUTTON_BOTTOM_LEFT) {
+                pocket_pomodoro_reset(&pomodoro);
+                feedback = "Timer reset";
+            } else if (button == BUTTON_BOTTOM_RIGHT) {
+                if (pomodoro.phase == POCKET_POMO_IDLE) {
+                    pocket_pomodoro_adjust(&pomodoro);
+                } else {
+                    feedback = "Focus length: set while Ready";
+                }
+            } else if (button == BUTTON_BACK) {
+                current_view = VIEW_APPS;
             }
-        } else if (button == BUTTON_BACK) {
-            current_view = VIEW_APPS;
-        }
-        pomodoro_shown_minutes = -1;
-        xSemaphoreGive(lock_);
-        notify();
+            pomodoro_shown_minutes = -1;
+        });
         if (feedback) {
             show_toast(feedback);
         }
@@ -912,24 +918,20 @@ void on_bottom_tap(bool in_menu, int button) {
         } else if (button == BUTTON_BOTTOM_LEFT) {
             show_older_caption();
         } else if (button == BUTTON_CONFIRM) { // Confirm opens the mini-app launcher
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            current_view = VIEW_APPS;
-            active_app = -1;
-            force_full = true;
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] {
+                current_view = VIEW_APPS;
+                active_app = -1;
+                force_full = true;
+            });
         } else if (button == BUTTON_BACK) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            bool in_app = active_app >= 0;
-            xSemaphoreGive(lock_);
+            bool in_app = locked([&] { return active_app >= 0; });
             if (in_app) {
                 exit_to_main(); // BACK: app graphic -> character
             } else {            // open Settings on the recovery row; hold to actually return
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                settings_open = true;
-                selected_row = ROW_RECOVERY;
-                xSemaphoreGive(lock_);
-                notify();
+                update([&] {
+                    settings_open = true;
+                    selected_row = ROW_RECOVERY;
+                });
             }
         }
     }
@@ -946,20 +948,19 @@ void input_task(void *) {
             right_down = now;
         }
         if (!right && was_right && now - right_down >= TAP_MIN_US) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            if (settings_open) {
-                selected_row = (selected_row + 1) % MENU_ROWS;
-            } else if (current_view == VIEW_APPS) {
-                selected_app = pocket_app_nav(selected_app, +1);
-            } else if (current_view != VIEW_MAIN) {
-                current_view = VIEW_APPS;
-            } else {
-                settings_open = true;
-                selected_row = 0;
-                active_app = -1;
-            }
-            xSemaphoreGive(lock_);
-            notify();
+            update([&] {
+                if (settings_open) {
+                    selected_row = (selected_row + 1) % MENU_ROWS;
+                } else if (current_view == VIEW_APPS) {
+                    selected_app = pocket_app_nav(selected_app, +1);
+                } else if (current_view != VIEW_MAIN) {
+                    current_view = VIEW_APPS;
+                } else {
+                    settings_open = true;
+                    selected_row = 0;
+                    active_app = -1;
+                }
+            });
         }
         if (power && !was_power) {
             power_down = now;
@@ -967,9 +968,8 @@ void input_task(void *) {
         }
         if (power && !fired && now - power_down >= HOLD_US) {
             fired = true;
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            bool restore = settings_open && selected_row == ROW_RECOVERY && recovery;
-            xSemaphoreGive(lock_);
+            bool restore =
+                locked([&] { return settings_open && selected_row == ROW_RECOVERY && recovery; });
             if (restore) {
                 pocket_return_to_crosspoint();
             } else {
@@ -977,16 +977,17 @@ void input_task(void *) {
             }
         }
         if (!power && was_power && !fired && now - power_down >= TAP_MIN_US) {
-            xSemaphoreTake(lock_, portMAX_DELAY);
-            bool in_menu = settings_open;
-            xSemaphoreGive(lock_);
+            bool in_menu = locked([&] { return settings_open; });
             if (in_menu) {
                 activate_settings_row();
             } else {
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                view_t view = current_view;
-                int app = selected_app;
-                xSemaphoreGive(lock_);
+                view_t view;
+                int app;
+                {
+                    Locked hold;
+                    view = current_view;
+                    app = selected_app;
+                }
                 if (view == VIEW_APPS) {
                     launch_app(pocket_apps[app].id);
                 } else if (view == VIEW_POMO) {
@@ -994,10 +995,7 @@ void input_task(void *) {
                 } else if (view == VIEW_INFO) {
                     on_bottom_tap(false, BUTTON_CONFIRM);
                 } else {
-                    xSemaphoreTake(lock_, portMAX_DELAY);
-                    force_full = true;
-                    xSemaphoreGive(lock_);
-                    notify();
+                    update([&] { force_full = true; });
                     show_info_toast();
                 }
             }
@@ -1019,20 +1017,21 @@ void input_task(void *) {
                 if (keys[k] == BUTTON_BACK && down && !hold_fired[k] &&
                     now - key_down[k] >= HOLD_US) {
                     hold_fired[k] = true;
-                    xSemaphoreTake(lock_, portMAX_DELAY);
-                    bool restore =
-                        !settings_open && current_view == VIEW_MAIN && active_app < 0 && recovery;
-                    xSemaphoreGive(lock_);
+                    bool restore = locked([&] {
+                        return !settings_open && current_view == VIEW_MAIN && active_app < 0 &&
+                               recovery;
+                    });
                     if (restore) {
                         pocket_return_to_crosspoint();
                     } else {
-                        xSemaphoreTake(lock_, portMAX_DELAY);
-                        bool in_menu = settings_open;
-                        view_t view = current_view;
-                        xSemaphoreGive(lock_);
-                        xSemaphoreTake(lock_, portMAX_DELAY);
-                        bool in_app = active_app >= 0;
-                        xSemaphoreGive(lock_);
+                        bool in_menu;
+                        view_t view;
+                        {
+                            Locked hold;
+                            in_menu = settings_open;
+                            view = current_view;
+                        }
+                        bool in_app = locked([&] { return active_app >= 0; });
                         show_toast(in_menu             ? "BACK exits Settings"
                                    : in_app            ? "BACK returns to character first"
                                    : view == VIEW_MAIN ? "CrossPoint not verified"
@@ -1043,9 +1042,9 @@ void input_task(void *) {
                 if (keys[k] == BUTTON_CONFIRM && down && !hold_fired[k] &&
                     now - key_down[k] >= HOLD_US) {
                     hold_fired[k] = true;
-                    xSemaphoreTake(lock_, portMAX_DELAY);
-                    bool main_view = !settings_open && current_view == VIEW_MAIN && active_app < 0;
-                    xSemaphoreGive(lock_);
+                    bool main_view = locked([&] {
+                        return !settings_open && current_view == VIEW_MAIN && active_app < 0;
+                    });
                     if (main_view) {
                         ask_muse(POCKET_ASK_STATUS_AND_CHARACTER);
                     } else {
@@ -1053,24 +1052,24 @@ void input_task(void *) {
                     }
                 }
                 if (!down && was_key[k] && now - key_down[k] >= TAP_MIN_US && !hold_fired[k]) {
-                    xSemaphoreTake(lock_, portMAX_DELAY);
-                    bool in_menu = settings_open;
-                    xSemaphoreGive(lock_);
+                    bool in_menu = locked([&] { return settings_open; });
                     on_bottom_tap(in_menu, keys[k]);
                 }
                 was_key[k] = down;
             }
             // Pomodoro runs in the background; redraw only on minute change.
             if (pomodoro_ready) {
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                int done = pocket_pomodoro_tick(&pomodoro, now / 1000);
-                int mins = pocket_pomodoro_display_minutes(&pomodoro, now / 1000);
-                bool in_pomo = current_view == VIEW_POMO;
-                xSemaphoreGive(lock_);
+                int done;
+                int mins;
+                bool in_pomo;
+                {
+                    Locked hold;
+                    done = pocket_pomodoro_tick(&pomodoro, now / 1000);
+                    mins = pocket_pomodoro_display_minutes(&pomodoro, now / 1000);
+                    in_pomo = current_view == VIEW_POMO;
+                }
                 if (done) {
-                    xSemaphoreTake(lock_, portMAX_DELAY);
-                    force_full = true;
-                    xSemaphoreGive(lock_);
+                    locked([&] { force_full = true; });
                     show_toast(pomodoro.resume_phase == POCKET_POMO_FOCUS
                                    ? "Focus done! Confirm: break"
                                    : "Break done! Confirm: reset");
@@ -1082,32 +1081,24 @@ void input_task(void *) {
             // Wave animation: alternate the overlay tilt every 350ms
             // for ~2.1s (6 frames), then one clean redraw.
             if (wave_until_us && now < wave_until_us && now - wave_phase_us >= WAVE_STEP_US) {
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                wave_phase ^= 1;
-                wave_phase_us = now;
-                xSemaphoreGive(lock_);
-                notify();
+                update([&] {
+                    wave_phase ^= 1;
+                    wave_phase_us = now;
+                });
             } else if (wave_until_us && now >= wave_until_us) {
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                wave_until_us = 0;
-                force_full = true;
-                xSemaphoreGive(lock_);
-                notify();
+                update([&] {
+                    wave_until_us = 0;
+                    force_full = true;
+                });
             }
             if (toast[0] && now >= toast_until_us) {
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                toast[0] = 0;
-                xSemaphoreGive(lock_);
-                notify();
+                update([&] { toast[0] = 0; });
             }
         }
         if (now - last_battery >= BATTERY_POLL_US || !last_battery) {
             uint8_t soc = 0;
             if (i2c_read(gauge, GAUGE_REG_PERCENT, &soc, 1) && soc <= 100) {
-                xSemaphoreTake(lock_, portMAX_DELAY);
-                battery = soc;
-                xSemaphoreGive(lock_);
-                notify();
+                update([&] { battery = soc; });
             }
             last_battery = now;
         }
@@ -1172,10 +1163,7 @@ extern "C" bool led_status_init(void) {
     if (xTaskCreate(input_task, "pocket_input", 6144, nullptr, 2, nullptr) != pdPASS) {
         return false;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    initialized = true;
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] { initialized = true; });
     return true;
 }
 
@@ -1183,9 +1171,8 @@ extern "C" bool pocket_local_boot_ready(void) {
     if (!renderer || !lock_) {
         return false;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    bool ready = initialized && recovery && last_draw_us > 0 && bus.healthy();
-    xSemaphoreGive(lock_);
+    bool ready =
+        locked([&] { return initialized && recovery && last_draw_us > 0 && bus.healthy(); });
     return ready;
 }
 
@@ -1193,67 +1180,63 @@ extern "C" void led_status_set_state(led_state_t value) {
     if (!renderer) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    state = value;
-    if (value == LED_STATE_WS_CONNECTED && !custom_status) {
-        snprintf(status, sizeof(status), "Ready for your Muse");
-    }
-    last_status_us = esp_timer_get_time();
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        state = value;
+        if (value == LED_STATE_WS_CONNECTED && !custom_status) {
+            snprintf(status, sizeof(status), "Ready for your Muse");
+        }
+        last_status_us = esp_timer_get_time();
+    });
 }
 
 extern "C" void led_status_set_title(const char *value) {
     if (!renderer) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    snprintf(title, sizeof(title), "%s", value && *value ? value : "Muse Pocket");
-    last_status_us = esp_timer_get_time();
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        snprintf(title, sizeof(title), "%s", value && *value ? value : "Muse Pocket");
+        last_status_us = esp_timer_get_time();
+    });
 }
 
 extern "C" void pocket_set_status(const char *value) {
     if (!renderer) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    custom_status = true;
-    snprintf(status, sizeof(status), "%s", value ? value : "");
-    last_status_us = esp_timer_get_time();
-    pocket_caption_history_push(&caption_history, status);
-    history_age = 0;
-    caption_updated_us = last_status_us;
-    // New caption: wave now on the character screen, else queue one
-    // wave for the return to main. The app graphic stays up meanwhile.
-    switch (pocket_wave_on_caption(sleeping, !settings_open && current_view == VIEW_MAIN,
-                                   active_app >= 0)) {
-    case POCKET_WAVE_NOW:
-        wave_until_us = last_status_us + WAVE_US;
-        wave_phase = 0;
-        wave_phase_us = last_status_us;
-        force_full = true;
-        break;
-    case POCKET_WAVE_PENDING:
-        pending_wave = true;
-        break;
-    case POCKET_WAVE_NONE:
-        break;
-    }
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        custom_status = true;
+        snprintf(status, sizeof(status), "%s", value ? value : "");
+        last_status_us = esp_timer_get_time();
+        pocket_caption_history_push(&caption_history, status);
+        history_age = 0;
+        caption_updated_us = last_status_us;
+        // New caption: wave now on the character screen, else queue one
+        // wave for the return to main. The app graphic stays up meanwhile.
+        switch (pocket_wave_on_caption(sleeping, !settings_open && current_view == VIEW_MAIN,
+                                       active_app >= 0)) {
+        case POCKET_WAVE_NOW:
+            wave_until_us = last_status_us + WAVE_US;
+            wave_phase = 0;
+            wave_phase_us = last_status_us;
+            force_full = true;
+            break;
+        case POCKET_WAVE_PENDING:
+            pending_wave = true;
+            break;
+        case POCKET_WAVE_NONE:
+            break;
+        }
+    });
 }
 
 extern "C" void pocket_toast(const char *value) {
     if (!renderer || !value) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    snprintf(toast, sizeof(toast), "%s", value);
-    toast_until_us = esp_timer_get_time() + TOAST_US;
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        snprintf(toast, sizeof(toast), "%s", value);
+        toast_until_us = esp_timer_get_time() + TOAST_US;
+    });
 }
 
 // Display commands target the square character canvas, leaving status visible.
@@ -1279,19 +1262,19 @@ extern "C" bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t 
         h > AVATAR - y) {
         return false;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    if (!loading) {
-        memset(staging, 255, W * AVATAR);
-        loading = true;
-    }
-    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(pixels);
-    for (int row = 0; row < h; ++row) {
-        for (int col = 0; col < w; ++col) {
-            size_t i = (row * w + col) * 2;
-            staging[(y + row) * W + x + col] = luma(bytes[i] << 8 | bytes[i + 1]);
+    locked([&] {
+        if (!loading) {
+            memset(staging, 255, W * AVATAR);
+            loading = true;
         }
-    }
-    xSemaphoreGive(lock_);
+        const uint8_t *bytes = reinterpret_cast<const uint8_t *>(pixels);
+        for (int row = 0; row < h; ++row) {
+            for (int col = 0; col < w; ++col) {
+                size_t i = (row * w + col) * 2;
+                staging[(y + row) * W + x + col] = luma(bytes[i] << 8 | bytes[i + 1]);
+            }
+        }
+    });
     return true;
 }
 
@@ -1299,42 +1282,39 @@ extern "C" void led_status_show_animation(void) {
     if (!renderer) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    custom_avatar = false;
-    loading = false;
-    force_full = true;
-    xSemaphoreGive(lock_);
-    notify();
+    update([&] {
+        custom_avatar = false;
+        loading = false;
+        force_full = true;
+    });
 }
 
 extern "C" void pocket_image_begin(void) {
     if (!renderer) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    memset(staging, 255, W * AVATAR);
-    loading = true;
-    xSemaphoreGive(lock_);
+    locked([&] {
+        memset(staging, 255, W * AVATAR);
+        loading = true;
+    });
 }
 
 extern "C" void pocket_image_abort(void) {
     if (!renderer) {
         return;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    loading = false;
-    xSemaphoreGive(lock_);
+    locked([&] { loading = false; });
 }
 
 extern "C" bool pocket_image_complete(void) {
     if (!renderer) {
         return false;
     }
-    xSemaphoreTake(lock_, portMAX_DELAY);
-    std::swap(avatar, staging);
-    custom_avatar = true;
-    loading = false;
-    force_full = true;
-    xSemaphoreGive(lock_);
+    locked([&] {
+        std::swap(avatar, staging);
+        custom_avatar = true;
+        loading = false;
+        force_full = true;
+    });
     return await_frame(request_frame());
 }
