@@ -24,14 +24,16 @@ output must include `v6.0.1`.
 git clone https://github.com/Vaibhav-Sahai/muse-pocket-x4-classic.git
 cd muse-pocket-x4-classic
 esp32/tools/pocket/build-classic.sh
-python3 -m unittest discover -s esp32/tools/pocket -p 'test_*.py' -v
 ```
+
+If you change anything, run the [local checks](../CONTRIBUTING.md#local-checks) too.
 
 The application image is `esp32/build-xteink-classic-s3/muse-gadget.bin`. It contains
 a reserved empty token field and cannot pair until you package a private copy.
 Do not put the token into source, `sdkconfig`, shell arguments or a commit.
 
-The build helper selects the X4 Classic settings and a separate build directory.
+The build helper selects the X4 Classic settings
+(`esp32/sdkconfig.defaults`) and a separate build directory.
 A plain `idf.py build` is not a supported build: it skips the helper's ESP-IDF
 version check, firmware version number and separate build directory.
 It does **not** flash the device. A new checkout fetches its managed

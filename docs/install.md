@@ -5,8 +5,7 @@ This guide covers the **Xteink X4 Classic** (the X4 V2) with **CrossPoint
 devices.
 Get CrossPoint and its current installation instructions from the
 [official installer](https://crosspointreader.com), selecting the
-**X4 Classic / x4c** build. Installation was tested through CrossPoint 2.0.0
-x4c's SD updater on a physical Classic.
+**X4 Classic / x4c** build.
 
 Never install this image on another reader: the wiring, panel probe and pinned
 recovery image all differ.

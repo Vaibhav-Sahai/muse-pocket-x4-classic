@@ -4,6 +4,22 @@ Muse Pocket is a companion screen. It receives a character image and caption
 through the Muse Gadget SDK's paired connection; it does not expose a public web
 API or poll a separate activity feed.
 
+## What each button does
+
+| Button | Main screen | Apps / Settings |
+| --- | --- | --- |
+| Side Left | Confirm pairing; retry setup | SDK setup control |
+| Side Right | Open settings | Select the next row/app; from Info or Pomodoro, back to Apps |
+| Power | Clean refresh + info toast; hold 3 seconds to sleep | Launch app / change setting |
+| Bottom Left | Cycle past captions | Previous app/row; Pomodoro reset |
+| Bottom Right | **Quote** (dedicated, instant) | Next app/row; Pomodoro length |
+| Confirm | Open Apps; hold 3 seconds for status + character | Open app / change setting |
+| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return, only while the character is showing | Exit to main/apps |
+
+Holding Back to return uses the same verified-recovery check as the settings
+row; if CrossPoint is not verified, the reader stays in Muse Pocket and says
+so.
+
 ## Settings and controls
 
 Press **Right** on the main screen to open Settings, then press Right to move
@@ -85,10 +101,8 @@ held in memory, so the wave is drawn around them, never into them. If
 a caption arrives while an app or menu is up, one wave is queued and
 plays when you return to the main screen. No wave while sleeping.
 
-Power wakes a sleeping reader. On the main screen,
-Power performs a clean refresh; holding it for 3 seconds sleeps the device.
-Side Left confirms pairing or retries setup; after setup it has no other
-job, and pressing it shows a toast saying so. Holding Side Left for
+Power wakes a sleeping reader. After setup, Side Left has no other job on the
+main screen, and pressing it shows a toast saying so. Holding Side Left for
 5 seconds resets Muse setup and forgets its Wi-Fi credentials.
 
 ## On-screen button guidance
