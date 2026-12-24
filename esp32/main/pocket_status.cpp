@@ -10,7 +10,6 @@
 #include "driver/Uc8179Driver.h"
 #include "driver/Uc8279X4Driver.h"
 #include "driver/i2c_master.h"
-#include "driver/ledc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -44,7 +43,7 @@ TaskHandle_t renderer;
 uint8_t *canvas, *avatar, *staging, *frame, *shown;
 bool custom_avatar=false, custom_status=false, loading=false, menu=false, flipped=false, sleeping=false;
 bool recovery=false, force_full=true, initialized=false;
-int selected=0, brightness=25, warmth=50, cadence=5, refreshes=0, battery=-1;
+int selected=0, cadence=5, refreshes=0, battery=-1;
 int64_t last_status_us=0, last_draw_us=0;
 uint32_t requested_frame=0, finished_frame=0;
 led_state_t state=LED_STATE_BOOT;
@@ -65,7 +64,6 @@ int pomodoro_shown_minutes=-1;
 i2c_master_bus_handle_t i2c_bus;
 i2c_master_dev_handle_t gauge;
 const int cadences[]={2,5,15,30};
-// No Brightness/Warmth rows: the Classic has no frontlight.
 constexpr int MENU_ROWS=5, ROW_REFRESH=0, ROW_ORIENTATION=1, ROW_SLEEP=2,
               ROW_RECOVERY=3, ROW_BACK=4;
 
@@ -100,28 +98,20 @@ bool await_frame(uint32_t ticket) {
 void save_settings() {
     nvs_handle_t h;
     if(nvs_open("muse_pocket",NVS_READWRITE,&h)!=ESP_OK) return;
-    nvs_set_u8(h,"light",brightness); nvs_set_u8(h,"warmth",warmth);
     nvs_set_u8(h,"cadence",cadence); nvs_set_u8(h,"flip",flipped);
     nvs_commit(h); nvs_close(h);
 }
-void light(int b, int warm) {
-    (void)b; (void)warm; // No frontlight; GPIO8/GPIO9 are buttons here.
-}
-void light_init() {
+void load_settings() {
     nvs_handle_t h; uint8_t value;
     if(nvs_open("muse_pocket",NVS_READONLY,&h)==ESP_OK) {
-        if(nvs_get_u8(h,"light",&value)==ESP_OK) brightness=std::min<int>(100,value);
-        if(nvs_get_u8(h,"warmth",&value)==ESP_OK) warmth=std::min<int>(100,value);
         if(nvs_get_u8(h,"cadence",&value)==ESP_OK && (value==2||value==5||value==15||value==30)) cadence=value;
         if(nvs_get_u8(h,"flip",&value)==ESP_OK) flipped=value!=0;
         nvs_close(h);
     }
-    light(brightness,warmth);
 }
-bool i2c_read(i2c_master_dev_handle_t dev,uint16_t reg,uint8_t* data,size_t n,bool wide) {
+bool i2c_read(i2c_master_dev_handle_t dev,uint8_t reg,uint8_t* data,size_t n) {
     if(!dev) return false;
-    uint8_t r[]={uint8_t(reg>>8),uint8_t(reg)};
-    return i2c_master_transmit_receive(dev,wide?r:r+1,wide?2:1,data,n,50)==ESP_OK;
+    return i2c_master_transmit_receive(dev,&reg,1,data,n,50)==ESP_OK;
 }
 void peripherals_init() {
     // Classic: no GT911. GPIO2 is the bottom Right key, GPIO10 is EPD RST;
@@ -409,7 +399,6 @@ void render_task(void*) {
             }
         }
         if(go_to_sleep) {
-            light(0,warmth);
             if(bus.healthy()) panel->deepSleep(bus);
             // GPIO6 is the SD card's active-low power enable: HIGH powers it
             // down. GPIO2/GPIO5 are buttons on this board; never drive them.
@@ -600,7 +589,7 @@ void classic_bottom(bool in_menu,int key) { // key: 5,2,8,9 tap (holds handled b
     }
 }
 void input_task(void*) {
-    bool was_right=false,was_power=false,fired=false,touched=false; (void)touched;
+    bool was_right=false,was_power=false,fired=false;
     int64_t right_down=0,power_down=0,last_battery=0;
     for(;;) {
         int64_t now=esp_timer_get_time();
@@ -705,7 +694,7 @@ void input_task(void*) {
         }
         if(now-last_battery>=60000000 || !last_battery) {
             uint8_t soc=0;
-            if(i2c_read(gauge,0x04,&soc,1,false)&&soc<=100) {
+            if(i2c_read(gauge,0x04,&soc,1)&&soc<=100) {
                 xSemaphoreTake(lock_,portMAX_DELAY);battery=soc;xSemaphoreGive(lock_);notify();
             }
             last_battery=now;
@@ -741,7 +730,7 @@ extern "C" bool led_status_init(void) {
     const auto& dp=BoardConfig::ACTIVE.display;
     bus.begin({dp.sclk,dp.mosi,dp.cs,dp.dc,dp.rst,dp.busy},panel->spiHz(),panel->busyPolarity());panel->begin(bus);
     if(!bus.healthy()) return false;
-    light_init();peripherals_init();recovery=pocket_recovery_available();
+    load_settings();peripherals_init();recovery=pocket_recovery_available();
     pinMode(7,INPUT_PULLUP);pinMode(3,INPUT_PULLUP);
     pinMode(5,INPUT_PULLUP);pinMode(2,INPUT_PULLUP);
     pinMode(8,INPUT_PULLUP);pinMode(9,INPUT_PULLUP);
@@ -790,11 +779,6 @@ extern "C" void pocket_toast(const char* value) {
     snprintf(toast,sizeof(toast),"%s",value);
     toast_until_us=esp_timer_get_time()+4000000;
     xSemaphoreGive(lock_);notify();
-}
-extern "C" void pocket_set_frontlight(int value,int temperature) {
-    if(!renderer)return;
-    xSemaphoreTake(lock_,portMAX_DELAY);brightness=std::clamp(value,0,100);warmth=std::clamp(temperature,0,100);
-    light(brightness,warmth);save_settings();xSemaphoreGive(lock_);notify();
 }
 // Display commands target the square character canvas, leaving status visible.
 extern "C" bool led_status_display_info(int* width,int* height) {

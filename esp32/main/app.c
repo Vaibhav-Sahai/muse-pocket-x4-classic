@@ -1843,18 +1843,6 @@ static cJSON *on_ws_command(
         cJSON_AddBoolToObject(result,"ok",true);
         return result;
     }
-    if (strcmp(command, "pocket.set_frontlight") == 0) {
-        cJSON* brightness=cJSON_GetObjectItem(params,"brightness");
-        cJSON* warmth=cJSON_GetObjectItem(params,"warmth");
-        if (!cJSON_IsNumber(brightness) || !cJSON_IsNumber(warmth) ||
-            brightness->valuedouble<0 || brightness->valuedouble>100 ||
-            warmth->valuedouble<0 || warmth->valuedouble>100)
-            return command_error("invalid_params","brightness and warmth must be 0-100");
-        pocket_set_frontlight(brightness->valueint,warmth->valueint);
-        cJSON* result=cJSON_CreateObject();
-        cJSON_AddBoolToObject(result,"ok",true);
-        return result;
-    }
 #endif
     if (strcmp(command, "device.list_vms") == 0) {
         return list_vms_command();

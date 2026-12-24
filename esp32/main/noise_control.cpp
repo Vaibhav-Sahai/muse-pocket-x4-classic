@@ -1362,7 +1362,7 @@ static char *build_register_json(void) {
 #endif
                  );
 #if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
-        snprintf(desc,sizeof(desc),"Draw the character in a 480x480 canvas on the portrait X4 Pro e-paper screen. Caption, name and connection remain visible. Use a baseline JPEG URL or raw big-endian RGB565 (960 bytes per row). Black-and-white line art works best; gray is dithered. The device refreshes once after downloading.");
+        snprintf(desc,sizeof(desc),"Draw the character in a 480x480 canvas on the portrait X4 Classic e-paper screen. Caption, name and connection remain visible. Use a baseline JPEG URL or raw big-endian RGB565 (960 bytes per row). Black-and-white line art works best; gray is dithered. The device refreshes once after downloading.");
 #endif
         cJSON *url_required = cJSON_CreateObject();
         cJSON_AddItemToObject(url_required, "url",
@@ -1442,14 +1442,6 @@ static char *build_register_json(void) {
     cJSON* status_required=cJSON_CreateObject();
     cJSON_AddItemToObject(status_required,"text",string_param("Current activity or status, up to 240 UTF-8 bytes. Use plain ASCII for this pixel font."));
     add_command(commands,"pocket.set_status","Update the caption below the character. The character remains visible. Send meaningful updates; the device batches screen refreshes.",status_required,nullptr);
-    cJSON* light_required=cJSON_CreateObject();
-    for(const char* key : {"brightness", "warmth"}) {
-        cJSON* p=cJSON_CreateObject();
-        cJSON_AddStringToObject(p,"type","integer");
-        cJSON_AddNumberToObject(p,"minimum",0);cJSON_AddNumberToObject(p,"maximum",100);
-        cJSON_AddItemToObject(light_required,key,p);
-    }
-    add_command(commands,"pocket.set_frontlight","Set frontlight brightness and warmth (0-100), saved across restart.",light_required,nullptr);
 #endif
     cJSON_AddItemToObject(params, "commands_v2", commands);
     cJSON_AddItemToObject(root, "params", params);
