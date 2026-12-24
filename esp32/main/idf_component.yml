@@ -13,7 +13,6 @@
 # limitations under the License.
 
 dependencies:
-  espressif/esp_websocket_client: "~1.2"
   espressif/cjson: "~1.7"
   idf:
     version: ">=5.1"

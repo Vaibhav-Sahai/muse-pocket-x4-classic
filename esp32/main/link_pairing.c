@@ -32,10 +32,6 @@
 #include "mbedtls/private/gcm.h"
 #include "mbedtls/platform_util.h"
 
-#include "psa/crypto.h"
-#include "psa_crypto_driver_esp_ecdsa.h"
-#include "psa_crypto_driver_esp_ecdsa_contexts.h"
-
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -346,12 +342,9 @@ static char *make_transcript(void) {
     return pairing_transcript_build(true, 0, PAIRING_POLICY_BUTTON, &fields);
 }
 
+// The ESP32-S3 has no hardware signer, so the factory report always says so.
 const char *link_pairing_sign_factory_test(void) {
-#if !defined(ESP_ECDSA_DRIVER_ENABLED)
     return "NO FUSE DRIVER";
-#else
-    return "NO MANUFACTURER ATTESTATION";
-#endif
 }
 
 static bool build_aad(uint8_t direction, uint64_t counter,
