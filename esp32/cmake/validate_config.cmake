@@ -23,7 +23,7 @@ if(NOT CONFIG_CJSON_NESTING_LIMIT EQUAL 16)
 endif()
 
 # Old generated profiles retain 64 KiB TCP buffers and can exhaust the DMA heap
-# during tunnel bursts even when sdkconfig.defaults has been updated.
+# during bursts even when sdkconfig.defaults has been updated.
 if(NOT CONFIG_LWIP_TCP_SND_BUF_DEFAULT EQUAL 16384 OR
    NOT CONFIG_LWIP_TCP_WND_DEFAULT EQUAL 16384)
     message(FATAL_ERROR

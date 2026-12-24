@@ -23,8 +23,7 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_HOMEHUB_BUTTON_GPIO=28
 
 # Optimize for performance (-O2). The default is debug (-Og) which
-# leaves significant throughput on the table for TLS, lwIP, and the
-# tunnel framing path.
+# leaves significant throughput on the table for TLS and lwIP.
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # Bound recursive JSON parsing on the 8-12 KB network task stacks.
@@ -155,9 +154,6 @@ CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
 CONFIG_ESP_WIFI_TX_BA_WIN=32
 CONFIG_ESP_WIFI_RX_BA_WIN=32
 
-# L3-over-WS tunnel: lwIP IP forwarding + NAPT so packets arriving on the tunnel
-# netif are source-NAT'd out the WiFi STA. (The thread-safe netifapi_* wrappers
-# tunnel_netif.c uses are always available in ESP-IDF's lwIP — no flag needed.)
 # Bound TCP payload occupancy in internal RAM: 16 KiB in each direction instead
 # of 64 KiB, leaving DMA headroom for AES and WiFi bursts. Per-direction TCP
 # window ceiling is ~16 KiB / RTT (2.62 Mbit/s at 50 ms), before protocol costs.
@@ -166,8 +162,6 @@ CONFIG_ESP_WIFI_RX_BA_WIN=32
 # PSRAM via SPIRAM_TRY_ALLOCATE_WIFI_LWIP needs a separate hardware soak test.
 CONFIG_LWIP_TCP_WND_DEFAULT=16384
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
-CONFIG_LWIP_IP_FORWARD=y
-CONFIG_LWIP_IPV4_NAPT=y
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 CONFIG_LWIP_UDP_RECVMBOX_SIZE=64
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64

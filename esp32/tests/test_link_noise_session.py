@@ -112,8 +112,12 @@ class LinkNoiseSessionTest(unittest.TestCase):
 
         self.assertIn("ctx->session_generation = session_generation", noise)
         self.assertIn("queue_result(ctx->session_generation", noise)
-        self.assertIn("args->session_generation = session_generation", app)
-        self.assertIn("args->session_generation, args->request_id", app)
+        # display.draw_url is the app's one command that answers later.
+        self.assertIn("ctx->session_generation = session_generation", app)
+        self.assertIn(
+            "noise_ctrl_send_command_result(ctx->session_generation, ctx->request_id",
+            app,
+        )
 
     def test_upgrade_request_and_classification(self) -> None:
         """Runs tests/link_noise_upgrade_harness.c.

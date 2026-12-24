@@ -30,10 +30,10 @@ menu "ESP32 Device SDK"
         help
             If non-empty, the firmware connects to this SSID at boot
             without waiting for a BLE provisioning command. Useful for
-            iterating on tunnel throughput without re-pairing each flash.
+            development without re-pairing each flash.
             BLE still follows setup state: it only advertises when setup is
-            incomplete. If no device token pair is in NVS, the tunnel stays
-            down and the device waits for BLE provisioning.
+            incomplete. If no device token pair is in NVS, the device stays
+            disconnected from Muse and waits for BLE provisioning.
 
     config HOMEHUB_WIFI_PASSWORD
         string "WiFi password override"
@@ -60,17 +60,6 @@ menu "ESP32 Device SDK"
 
             Each refresh is one call to the endpoint that can mint unusable
             tokens after an idle period, so keep this long. Set 0 to disable.
-
-    config HOMEHUB_TUNNEL
-        bool "Enable the home-network tunnel and network discovery"
-        default y
-        help
-            Open the /link-tunnel data-plane stream on the Noise session, bring
-            up the NAPT tunnel netif, and accept device.discover. Together they
-            need roughly 60 KB of internal RAM beyond the control session, plus
-            up to 256 KB for discovery results, so boards without PSRAM (e.g.
-            the classic ESP32) should disable this. The control API to the VM
-            keeps working; the status turns green once the control session is up.
 
     config HOMEHUB_BLE_NAME_PREFIX
         string "Visible BLE name prefix"

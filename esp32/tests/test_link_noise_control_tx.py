@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Exercise production tunnel/control TX with deterministic DMA pressure and failures."""
+"""Exercise production control TX with deterministic DMA pressure and failures."""
 from pathlib import Path
 import os
 import shlex
@@ -23,19 +23,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class LinkNoiseTunnelTest(unittest.TestCase):
+class LinkNoiseControlTxTest(unittest.TestCase):
     def run_harness(self, case):
-        cache = ROOT / ".cache" / "tunnel-throughput"
+        cache = ROOT / ".cache" / "noise-control-tx"
         cache.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmpdir:
             out = Path(tmpdir)
-            # Replace only SDK headers, retaining every production function.
-            source = (ROOT / "main/noise_tunnel.cpp").read_text()
-            source = "\n".join(
-                line for line in source.splitlines()
-                if not line.startswith(('#include "esp_', '#include "freertos/'))
-            )
-            (out / "noise_tunnel.inc").write_text(source + "\n")
             control = (ROOT / "main/noise_control.cpp").read_text()
             start = control.index("static char s_register_req_id[")
             end = control.index("static TaskHandle_t", start)
@@ -50,24 +43,21 @@ class LinkNoiseTunnelTest(unittest.TestCase):
             start = control.index("struct pending_result {")
             end = control.index("};", start) + 2
             (out / "pending_result.inc").write_text(control[start:end] + "\n")
-            # Execute the actual queue drain, tunnel reopen/pump/tick and health
-            # check together. Only unrelated RX and WebSocket I/O are omitted.
-            start = control.index("        // Once registration is acked")
-            end = control.index("        // RX:", start)
-            initial_open = control[start:end]
+            # Execute the actual queue drain, send, health check and keepalive
+            # together. Only RX and WebSocket I/O are omitted.
             start = control.index("        // TX: keep exactly one control message")
             end = control.index("    s_connected = false;", start)
             end = control.rindex("    }", start, end)
-            (out / "control_tx_turn.inc").write_text(
-                initial_open + control[start:end])
+            (out / "control_tx_turn.inc").write_text(control[start:end])
+            # The sender, with the DMA headroom checks that gate it.
             start = control.index("static bool flush_outbound(")
-            end = control.index("// ---- Tunnel stream multiplexing", start)
-            # The tunnel keeps the full-size control session buffers.
+            end = control.index("// ---- Extra daemon requests", start)
             constants = "#define SMALL_CONTROL_SESSION 0\n" + "\n".join(line for line in control.splitlines()
                                   if line.startswith(("#define CTRL_STREAM_ID",
                                                       "#define CTRL_BODY_CHUNK_MAX",
                                                       "#define OUT_SVC_SCRATCH",
-                                                      "#define OUT_ENV_SCRATCH")))
+                                                      "#define OUT_ENV_SCRATCH",
+                                                      "#define KEEPALIVE_INTERVAL_MS")))
             ws_start = control.index("#define WS_BUF_SIZE")
             ws_end = control.index("\n", ws_start)
             constants += "\n" + control[ws_start:ws_end]
@@ -81,7 +71,7 @@ class LinkNoiseTunnelTest(unittest.TestCase):
             env = {**os.environ, "TMPDIR": tmpdir,
                    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
                    "UBSAN_OPTIONS": "halt_on_error=1"}
-            binary = out / "noise_tunnel"
+            binary = out / "noise_control_tx"
             json_object = out / "cJSON.o"
             compiled_json = subprocess.run(
                 [*shlex.split(os.environ.get("CC", "cc")), "-std=c11",
@@ -101,10 +91,9 @@ class LinkNoiseTunnelTest(unittest.TestCase):
                 [*shlex.split(os.environ.get("CXX", "c++")), "-std=c++17",
                  "-Wall", "-Wextra", "-Werror", "-g",
                  "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                 "-DCONFIG_HOMEHUB_TUNNEL=1",
                  "-I", str(ROOT / "main"), "-I", tmpdir,
                  "-I", str(core / "include"),
-                 str(ROOT / "tests/link_noise_tunnel_harness.cpp"),
+                 str(ROOT / "tests/link_noise_control_tx_harness.cpp"),
                  str(json_object),
                  *(str(src) for src in core_sources),
                  "-o", str(binary)],
@@ -114,8 +103,8 @@ class LinkNoiseTunnelTest(unittest.TestCase):
             ran = subprocess.run([str(binary), case], capture_output=True, text=True, env=env)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
-    def test_backpressure_ownership_fairness_and_failure(self):
-        self.run_harness("tunnel")
+    def test_poisoned_session_is_caught_with_nothing_queued(self):
+        self.run_harness("poisoned")
 
     def test_control_prefix_stream_and_no_whole_payload_copy(self):
         self.run_harness("stream")
@@ -131,9 +120,6 @@ class LinkNoiseTunnelTest(unittest.TestCase):
     def test_each_control_chunk_requires_total_free_burst_margin(self):
         self.run_harness("burst")
 
-    def test_tunnel_ping_defers_under_fragmentation_and_retries(self):
-        self.run_harness("ping_fragmentation")
-
     def test_control_partial_teardown_and_stale_generation(self):
         self.run_harness("lifecycle")
 
@@ -144,7 +130,7 @@ class LinkNoiseTunnelTest(unittest.TestCase):
         source = (ROOT / "cmake" / "validate_config.cmake").read_text()
         start = source.index("if(NOT CONFIG_LWIP_TCP_SND_BUF_DEFAULT")
         guard = source[start:source.index("endif()", start) + len("endif()")]
-        cache = ROOT / ".cache" / "tunnel-throughput"
+        cache = ROOT / ".cache" / "noise-control-tx"
         cache.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmpdir:
             script = Path(tmpdir) / "guard.cmake"
