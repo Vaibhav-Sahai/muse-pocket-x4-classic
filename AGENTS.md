@@ -18,7 +18,13 @@ Read [README.md](README.md), then the guide relevant to the task:
 
 | Path | Purpose |
 | --- | --- |
-| `esp32/main/pocket_status.cpp` | Portrait UI, caption wrapping, settings and buttons |
+| `esp32/main/pocket_status.cpp` | UI state, saved settings, start-up and the API other files call |
+| `esp32/main/pocket_ui.h` | Internal header shared by the UI files: constants, state, lock helpers |
+| `esp32/main/pocket_buttons.cpp` | Button reading and what each press does on each screen |
+| `esp32/main/pocket_actions.cpp` | Toasts, quotes, caption history, settings rows, opening apps |
+| `esp32/main/pocket_screens.cpp` | What each screen shows |
+| `esp32/main/pocket_draw.cpp` | Text, caption wrapping, graphics and footer drawing |
+| `esp32/main/pocket_render.cpp` | Panel refresh task and sleep |
 | `esp32/main/pocket_recovery.c` | Check and boot the preserved CrossPoint image |
 | `esp32/main/pocket_token.c` | Reserved token field patched only in private output |
 | `esp32/main/app.c` | Startup, boot confirmation and custom command handlers |

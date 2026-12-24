@@ -1,6 +1,6 @@
 // Muse Pocket: per-app graphic selection + Jolly wave-on-update logic.
 // Pure state decisions, host-testable; bitmaps live in pocket_app_art.h,
-// drawing in pocket_status.cpp.
+// drawing in pocket_draw.cpp.
 //
 // Behavior: while a mini-app is active its own graphic fills the
 // character canvas (offline, embedded in firmware). Returning to the

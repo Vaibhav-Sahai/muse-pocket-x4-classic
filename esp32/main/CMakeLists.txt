@@ -33,6 +33,11 @@ set(GADGET_SRCS
     "pairing_transcript.c"
     "factory_test.c"
     "pocket_status.cpp"
+    "pocket_buttons.cpp"
+    "pocket_actions.cpp"
+    "pocket_screens.cpp"
+    "pocket_draw.cpp"
+    "pocket_render.cpp"
     "pocket_recovery.c"
     "pocket_token.c"
 )
