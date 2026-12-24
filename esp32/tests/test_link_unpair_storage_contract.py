@@ -77,8 +77,7 @@ class LinkUnpairStorageContractTest(unittest.TestCase):
             r"setup_window_lock_give\(\);",
         )
         unlocked = finish.index("setup_window_lock_give()")
-        for success in ('ui_set_status("unpaired")',
-                        "led_status_set_state(LED_STATE_UNPAIRED)",
+        for success in ("led_status_set_state(LED_STATE_UNPAIRED)",
                         'ble_server_send_status("unpaired")'):
             self.assertLess(unlocked, finish.index(success))
         self.assertIn("if (ble_server_has_connection())", body)

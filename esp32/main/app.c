@@ -123,13 +123,6 @@ static const char *s_setup_stage = "idle";
 static char s_ui_ble[40]    = "idle";
 static char s_ui_wifi[48]   = "down";
 static char s_ui_vm[48]     = "--";
-static char s_ui_ws[16]     = "down";
-static char s_ui_status[48] = "boot";
-
-static void ui_set_status(const char *s) {
-    strncpy(s_ui_status, s, sizeof(s_ui_status) - 1);
-    s_ui_status[sizeof(s_ui_status) - 1] = '\0';
-}
 
 static void ui_set_wifi(const char *ssid) {
     if (ssid && *ssid) {
@@ -331,10 +324,6 @@ static uint8_t saved_wifi_channel(const char *ssid) {
     return (uint8_t)strtoul(value, NULL, 10);
 }
 
-// app_wifi_none_nearby_at(). Written by the join at boot, then only by Muse's
-// keeper task, which reads it, so it needs no lock.
-static int64_t s_none_nearby_us;
-
 typedef enum {
     JOIN_ANY,           // scan, then join a saved network that showed up
     JOIN_ANY_CACHED,    // the same, starting from the boot scan
@@ -372,7 +361,6 @@ static bool join_saved_network(const wifi_known_list_t *list, int k,
                                char *joined) {
     const wifi_known_net_t *net = &list->nets[k];
     ESP_LOGI(TAG, "joining saved network %s", net->ssid);
-    ui_set_status("wifi_connecting");
     if (led) led_status_set_state(LED_STATE_WIFI_CONNECTING);
     if (!wifi_mgr_connect(net->ssid, net->password, timeout_ms)) {
         ESP_LOGW(TAG, "couldn't join %s", net->ssid);
@@ -480,7 +468,6 @@ done:
     free(list);
     free(seen);
     if (!ok && tries == 0 && !scanned) return APP_WIFI_BUSY;
-    s_none_nearby_us = ok || tries > 0 ? 0 : esp_timer_get_time();
     if (ok) return APP_WIFI_JOINED;
     if (tries > 0) return APP_WIFI_FAILED;
     ESP_LOGI(TAG, "no saved wifi network nearby");
@@ -499,7 +486,6 @@ static void remember_joined_wifi(const char *ssid, const char *password) {
 
 static void disconnect_vm_transports(void) {
     noise_ctrl_disconnect();
-    strcpy(s_ui_ws, "down");
 }
 
 static bool clear_setup_credentials(void) {
@@ -549,7 +535,6 @@ static void setup_fail_for_session(const char *stage, const char *status,
         return;
     }
     setup_stage_set("failed");
-    ui_set_status(reported_status);
     led_status_set_state(LED_STATE_ERROR);
     setup_window_lock_give();
     if (session_generation != 0) {
@@ -675,7 +660,6 @@ static void handle_token_revoked_unlocked(const char *context) {
 }
 
 static void defer_token_revocation_reset(void) {
-    ui_set_status("auth_failed");
     led_status_set_state(LED_STATE_ERROR);
     if (strcmp(s_setup_stage, "done") != 0) {
         ESP_LOGW(TAG, "token rejected during setup; setup failure will clean state");
@@ -1054,7 +1038,6 @@ static bool start_wifi_join_ota_if_requested(const char *url, bool force,
     } else {
         ble_server_send_status("ota_starting");
     }
-    ui_set_status("ota_starting");
     ota_start(url, force, ble_ota_status, (void *)(uintptr_t)session_generation);
     return true;
 }
@@ -1081,7 +1064,6 @@ static void on_provision(const char *ssid, const char *password,
     setup_stage_set("wifi");
     ble_server_send_pairing_status("wifi_connecting", session_generation);
     if (!require_provisioning_pairing_session(session_generation)) goto done;
-    ui_set_status("wifi_connecting");
     led_status_set_state(LED_STATE_WIFI_CONNECTING);
     if (!wifi_mgr_connect(ssid, password, WIFI_CONNECT_TIMEOUT_MS)) {
         setup_fail_for_session("wifi", "wifi_failed", session_generation);
@@ -1092,7 +1074,6 @@ static void on_provision(const char *ssid, const char *password,
     ble_server_send_pairing_status("wifi_connected", session_generation);
     if (!require_provisioning_pairing_session(session_generation)) goto done;
     ui_set_wifi(ssid);
-    ui_set_status("wifi_connected");
     led_status_set_state(LED_STATE_WIFI_CONNECTED);
     remember_joined_wifi(ssid, password);
     persist_connected_wifi_channel();
@@ -1136,7 +1117,6 @@ static void on_provision(const char *ssid, const char *password,
     setup_stage_set("done");
     ble_server_send_pairing_status("auth_ok", session_generation);
     if (!require_provisioning_pairing_session(session_generation)) goto done;
-    ui_set_status("auth_ok");
     led_status_set_state(LED_STATE_AUTH_OK);
     if (!complete_setup_and_stop_ble("provision", session_generation)) {
         setup_fail_for_session("storage", "error_storage", session_generation);
@@ -1244,13 +1224,11 @@ static void on_wifi_scan(void) {
 
 static void set_vm_with_gate_held(const char *url) {
     ble_server_send_status("vm_switching");
-    ui_set_status("vm_switching");
     led_status_set_state(LED_STATE_VM_SWITCHING);
     vm_info_t vms[VM_API_MAX_VMS];
     int count = fetch_vms_with_refresh_with_gate_held(vms, VM_API_MAX_VMS);
     if (count <= 0) {
         ble_server_send_status("vm_failed");
-        ui_set_status("vm_failed");
         led_status_set_state(LED_STATE_ERROR);
         goto done;
     }
@@ -1259,7 +1237,6 @@ static void set_vm_with_gate_held(const char *url) {
         ESP_LOGE(TAG, "VM not found: %s", url);
         vm_list_free(vms, count);
         ble_server_send_status("vm_failed");
-        ui_set_status("vm_failed");
         led_status_set_state(LED_STATE_ERROR);
         goto done;
     }
@@ -1269,13 +1246,11 @@ static void set_vm_with_gate_held(const char *url) {
     if (!connect_vm_target(target)) {
         vm_list_free(vms, count);
         ble_server_send_status("vm_failed");
-        ui_set_status("vm_failed");
         led_status_set_state(LED_STATE_ERROR);
         goto done;
     }
     vm_list_free(vms, count);
     ble_server_send_status("vm_ok");
-    ui_set_status("vm_ok");
     led_status_set_state(LED_STATE_VM_OK);
 
 done:
@@ -1286,7 +1261,6 @@ static void finish_setup_reset_with_gate_held(void) {
     setup_window_lock_take();
     advance_confirm_generation_locked();
     setup_window_lock_give();
-    ui_set_status("unpaired");
     led_status_set_state(LED_STATE_UNPAIRED);
     ble_server_send_status("unpaired");
     link_pairing_reset();
@@ -1297,7 +1271,6 @@ static bool reset_setup_with_gate_held(const char *source) {
     setup_stage_set("reset");
     if (!setup_wipe_to_clean()) {
         ESP_LOGE(TAG, "%s - setup deletion failed; reset aborted", source);
-        ui_set_status("error_storage");
         led_status_set_state(LED_STATE_ERROR);
         ble_server_send_status("error_storage");
         return false;
@@ -1370,7 +1343,6 @@ static void ble_ota_status(const ota_event_t *ev, void *user) {
     }
     setup_window_lock_take();
     if (session_generation == 0 || link_pairing_session_is_current(session_generation)) {
-        ui_set_status(status);
         if (ev->result != OTA_RESULT_APPLIED && ev->result != OTA_RESULT_SKIPPED) {
             led_status_set_state(LED_STATE_ERROR);
         }
@@ -1381,7 +1353,6 @@ static void ble_ota_status(const ota_event_t *ev, void *user) {
 static void on_ble_ota(const char *url, bool force) {
     if (!ota_is_enabled()) {
         ble_server_send_status("ota_skipped");
-        ui_set_status("ota_skipped");
         return;
     }
     if (!url || !*url) {
@@ -1394,7 +1365,6 @@ static void on_ble_ota(const char *url, bool force) {
     }
     ESP_LOGI(TAG, "BLE OTA requested (force=%d)", force);
     ble_server_send_status("ota_starting");
-    ui_set_status("ota_starting");
     ota_start(url, force, ble_ota_status, NULL);
 }
 
@@ -1514,15 +1484,12 @@ static bool reset_setup_from_control(const char *source) {
 static void reset_default_vm_with_gate_held(void) {
     config_erase_key("vm_url");
     ble_server_send_status("vm_switching");
-    ui_set_status("vm_switching");
     led_status_set_state(LED_STATE_VM_SWITCHING);
     if (connect_preferred_vm_with_gate_held(0)) {
         ble_server_send_status("vm_ok");
-        ui_set_status("vm_ok");
         led_status_set_state(LED_STATE_VM_OK);
     } else {
         ble_server_send_status("vm_failed");
-        ui_set_status("vm_failed");
         led_status_set_state(LED_STATE_ERROR);
     }
 }
@@ -1711,7 +1678,6 @@ static void enter_advertising_state(const char *reason) {
     ESP_LOGI(TAG, "%s - advertising (always on while unpaired)", reason);
     setup_stage_set("advertising");
     ui_set_ble("advertising");
-    ui_set_status("pairing_advertising");
     led_status_set_state(LED_STATE_BLE_ADVERTISING);
     ble_server_begin_advertising();
 }
@@ -1725,7 +1691,6 @@ static void confirm_timeout_task(void *arg) {
     uint32_t session_generation = current ? s_confirm_session_generation : 0;
     if (current) s_confirm_timeout_task = NULL;
     current = current && link_pairing_session_is_current(session_generation);
-    if (current) ui_set_status("pairing_confirm_timeout");
     setup_window_lock_give();
 
     if (current) {
@@ -1748,7 +1713,6 @@ static void confirmed_idle_timeout_task(void *arg) {
     if (current) s_confirm_timeout_task = NULL;
     current = current && link_pairing_session_is_current(session_generation)
               && !link_pairing_provisioning_session_valid(0);
-    if (current) ui_set_status("pairing_confirm_timeout");
     setup_window_lock_give();
 
     if (current) {
@@ -1773,7 +1737,6 @@ static void notify_pairing_confirmed(uint32_t session_generation) {
     }
     uint32_t generation = advance_confirm_generation_locked();
     setup_stage_set("confirmed");
-    ui_set_status("pairing_confirmed");
     led_status_set_state(LED_STATE_WIFI_CONNECTING);
     setup_window_lock_give();
     if (start_confirm_timeout(confirmed_idle_timeout_task, "pair_idle_to", generation,
@@ -1805,7 +1768,6 @@ static void on_pairing_client_finished(uint32_t session_generation) {
     }
     uint32_t generation = advance_confirm_generation_locked();
     setup_stage_set("confirm");
-    ui_set_status("confirm_required");
     led_status_set_state(LED_STATE_PAIRING_CONFIRM_REQUIRED);
     setup_window_lock_give();
 
@@ -1835,7 +1797,6 @@ static void on_client_disconnected(void) {
     // serialized with confirmation workers; advertising itself runs unlocked.
     setup_stage_set("advertising");
     ui_set_ble("advertising");
-    ui_set_status("pairing_advertising");
     led_status_set_state(LED_STATE_BLE_ADVERTISING);
     setup_window_lock_give();
     ble_server_begin_advertising();
@@ -1917,18 +1878,14 @@ static void ws_unpaired_task(void *arg) {
 
 static void on_ws_control_status(const char *status) {
     ble_server_send_status(status);
-    ui_set_status(status);
     if (strcmp(status, "ws_connected") == 0) {
-        strcpy(s_ui_ws, "up");
         ESP_LOGI(TAG, "control WebSocket connected");
         // The control session is the whole connection to Muse.
         led_status_set_state(LED_STATE_WS_CONNECTED);
     } else if (strcmp(status, "ws_disconnected") == 0) {
-        strcpy(s_ui_ws, "down");
         ESP_LOGI(TAG, "control WebSocket disconnected");
         led_status_set_state(LED_STATE_WS_DISCONNECTED);
     } else if (strcmp(status, "ws_unpaired") == 0) {
-        strcpy(s_ui_ws, "down");
         ESP_LOGW(TAG, "server sent node.unpaired — clearing credentials and restarting");
         if (xTaskCreate(ws_unpaired_task, "ws_unpair", 4096, NULL, 4, NULL)
             != pdPASS) {
@@ -1940,7 +1897,6 @@ static void on_ws_control_status(const char *status) {
         }
     } else if (strcmp(status, "ws_auth_failed") == 0
                || strcmp(status, "ws_refresh_needed") == 0) {
-        strcpy(s_ui_ws, "down");
         led_status_set_state(LED_STATE_WS_DISCONNECTED);
         ESP_LOGW(TAG, "control WebSocket needs fresh VM credentials: %s", status);
         schedule_vm_auth_refresh();
@@ -2189,7 +2145,6 @@ void app_run(void) {
     }
 
     if (wifi_ssid) {
-        ui_set_status("wifi_connecting");
         led_status_set_state(LED_STATE_WIFI_CONNECTING);
         char joined[WIFI_KNOWN_SSID_MAX + 1] = {0};
         bool wifi_joined;
@@ -2204,7 +2159,6 @@ void app_run(void) {
         }
         if (wifi_joined) {
             ui_set_wifi(joined);
-            ui_set_status("wifi_connected");
             led_status_set_state(LED_STATE_WIFI_CONNECTED);
             if (!ovr_ssid[0]) {
                 persist_connected_wifi_channel();
@@ -2222,10 +2176,8 @@ void app_run(void) {
                     operation_gate_give();
                 }
                 if (connected) {
-                    ui_set_status("auth_ok");
                     led_status_set_state(LED_STATE_AUTH_OK);
                 } else {
-                    ui_set_status("auth_failed");
                     led_status_set_state(LED_STATE_ERROR);
                 }
             } else {
@@ -2236,7 +2188,6 @@ void app_run(void) {
                 }
             }
         } else {
-            ui_set_status("wifi_failed");
             led_status_set_state(LED_STATE_ERROR);
         }
     } else {
