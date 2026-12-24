@@ -306,48 +306,6 @@ static void test_remember_reorders_and_caps(void) {
           "33-byte name refused");
 }
 
-static void test_forget(void) {
-    fake_reset();
-    remember("A", "pa", 0);
-    remember("B", "pb", 1);
-    remember("C", "pc", 0);
-    fake_put("wifi_channel", "11");
-
-    // Not the first: the first and its channel stay.
-    CHECK(wifi_known_forget("A"), "forget A");
-    expect_order((const char *[]){"C", "B"}, 2);
-    CHECK(fake_get("wifi_channel") != NULL, "channel kept");
-
-    // The first: the next takes its place, with its password and flag.
-    CHECK(wifi_known_forget("C"), "forget C");
-    expect_order((const char *[]){"B"}, 1);
-    CHECK(strcmp(fake_get("ssid"), "B") == 0, "B promoted to the ssid key");
-    CHECK(strcmp(fake_get("password"), "pb") == 0, "B's password promoted");
-    CHECK(fake_get("wifi_hidden") && strcmp(fake_get("wifi_hidden"), "1") == 0,
-          "B's hidden flag promoted");
-    CHECK(!fake_get("wifi_others"), "list erased when one network is left");
-    CHECK(!fake_get("wifi_channel"), "C's channel erased");
-
-    CHECK(wifi_known_forget("nope"), "forgetting an unknown network is fine");
-    expect_order((const char *[]){"B"}, 1);
-
-    CHECK(wifi_known_forget("B"), "forget the last");
-    CHECK(load() == 0, "nothing left");
-    CHECK(!fake_get("ssid") && !fake_get("password") && !fake_get("wifi_hidden"),
-          "keys erased");
-
-    remember("A", "pa", 0);
-    remember("B", "pb", 1);
-    fake_put("wifi_channel", "6");
-    CHECK(wifi_known_forget_all(), "forget all");
-    CHECK(load() == 0, "forget all left networks");
-    const char *keys[] = {"ssid", "password", "wifi_hidden", "wifi_others",
-                          "wifi_channel"};
-    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-        CHECK(!fake_get(keys[i]), "%s left after forget all", keys[i]);
-    }
-}
-
 static void test_hidden_flag(void) {
     fake_reset();
     remember("Hidden", "ph", 1);
@@ -414,7 +372,6 @@ int main(void) {
     test_empty_and_round_trip();
     test_legacy_single_network();
     test_remember_reorders_and_caps();
-    test_forget();
     test_hidden_flag();
     test_channel_follows_first_network();
     test_bad_list_is_ignored();

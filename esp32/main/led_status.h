@@ -54,30 +54,7 @@ int led_status_display_bits(void);
 // worth per call. The first call replaces the animation and title until
 // led_status_show_animation(); the status bars and dot stay on top. E-paper
 // turns colour into dithered black and white, and shows it only at
-// led_status_draw_done().
+// pocket_image_complete().
 bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels);
-// The image is complete: e-paper refreshes now, and returns once it has
-// (a second or two). LCDs have shown each draw already.
-void led_status_draw_done(void);
 // Clear the image and bring back the animation and title.
 void led_status_show_animation(void);
-
-// What the voice chat is doing, shown on the LED ring in place of the
-// connection status until it is back to idle. An error flashes red three
-// times and then returns to idle by itself.
-typedef enum {
-    LED_VOICE_IDLE,
-    LED_VOICE_LISTENING,     // blue level meter (led_status_set_level)
-    LED_VOICE_TRANSCRIBING,  // amber comet
-    LED_VOICE_THINKING,      // purple comet: waiting for the agent
-    LED_VOICE_BUFFERING,     // green comet: the reply is being synthesised
-    LED_VOICE_SPEAKING,      // green breathing
-    LED_VOICE_ERROR,
-} led_voice_t;
-
-void led_status_set_voice(led_voice_t voice);
-// Microphone level for LED_VOICE_LISTENING, 0 to 1.
-void led_status_set_level(float level);
-// Show the speaker volume (0 to 100) on the ring for a moment, over whatever
-// it shows.
-void led_status_show_volume(int percent);

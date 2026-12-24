@@ -70,56 +70,16 @@ void noise_ctrl_set_agent_name_cb(noise_ctrl_agent_name_cb cb);
 // Override the Noise host. NULL or empty restores the compiled default.
 void noise_ctrl_set_host(const char *host);
 
-// Off (the default), the session checks for traffic every tick. On, once it
-// has been quiet POWER_SAVE_QUIET_MS, every POWER_SAVE_POLL_MS instead, so the
-// CPU can sleep between (Muse with its screen off); traffic goes back to every
-// tick at once.
-void noise_ctrl_set_power_save(bool on);
-
 bool noise_ctrl_connect(const char *vm_id, const char *auth_token,
                         const char *network_ssid);
 
 void noise_ctrl_disconnect(void);
 
-// Starts the last session again, after noise_ctrl_disconnect(): the same VM
-// and token, with network_ssid as in noise_ctrl_connect(). False if there was
-// none or it couldn't start.
-bool noise_ctrl_reconnect(const char *network_ssid);
-
 bool noise_ctrl_is_connected(void);
-
-// From noise_ctrl_connect() until noise_ctrl_disconnect(), connected or not:
-// the session reconnects by itself meanwhile.
-bool noise_ctrl_is_running(void);
 
 void noise_ctrl_send_command_result(
     noise_ctrl_session_generation_t session_generation,
     const char *request_id, cJSON *result);
-
-// ---- Extra daemon requests on this session (Muse builds only) ----
-//
-// Any task can open an HTTP request to the VM daemon on its own stream of this
-// session. A refused or reset request never affects the control session.
-//
-// The callback runs on the session task and must return quickly. status is the
-// HTTP status on the response head (with any inline body), 0 on a later body
-// chunk, and -1 once the stream is gone (reset, or the session ended); the
-// stream is done after end or -1.
-typedef void (*noise_ctrl_req_cb)(void *ctx, int status, const uint8_t *data,
-                                  size_t len, bool end);
-
-// headers: name, value pairs ending with NULL (may be NULL). Returns the stream
-// id, or 0 if the session is down or busy. Otherwise the callback always ends
-// the request with end or -1, even if it could not be sent.
-int64_t noise_ctrl_req_open(const char *verb, const char *path,
-                            const char *const *headers, bool end_body,
-                            noise_ctrl_req_cb cb, void *ctx);
-// Queues body bytes (copied). Waits up to wait_ms for room; false if none.
-bool noise_ctrl_req_send(int64_t id, const void *data, size_t len,
-                         bool end_body, int wait_ms);
-// Cancels the request. Until the session task gets to the cancel, the callback
-// may still run, even with -1 if the session ends, so ctx must stay valid.
-void noise_ctrl_req_cancel(int64_t id);
 
 #ifdef __cplusplus
 }

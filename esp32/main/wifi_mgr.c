@@ -45,12 +45,8 @@ static const char *TAG = "link.wifi";
 static EventGroupHandle_t s_events;
 static SemaphoreHandle_t s_scan_mutex = NULL;
 static SemaphoreHandle_t s_cache_mutex = NULL;
-static esp_netif_t *s_sta_netif;
 static bool s_inited = false;
 static bool s_connecting = false;        // true during initial wifi_mgr_connect() call
-// The network wifi_mgr_connect() is joining, for status screens.
-static portMUX_TYPE s_join_lock = portMUX_INITIALIZER_UNLOCKED;
-static char s_join_ssid[33];
 static bool s_keep_connected = false;    // true once we've ever had a successful association
 static atomic_bool s_connect_pending = ATOMIC_VAR_INIT(false);
 // Not joined or joining: nothing for wifi_mgr_connect() to tear down first.
@@ -175,7 +171,7 @@ void wifi_mgr_init(void) {
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    s_sta_netif = esp_netif_create_default_wifi_sta();
+    esp_netif_create_default_wifi_sta();
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -287,9 +283,6 @@ bool wifi_mgr_connect(const char *ssid, const char *password, int timeout_ms) {
 
     s_retry = 0;
     s_connecting = true;
-    portENTER_CRITICAL(&s_join_lock);
-    strlcpy(s_join_ssid, ssid, sizeof(s_join_ssid));
-    portEXIT_CRITICAL(&s_join_lock);
     s_reconnect_backoff_ms = RECONNECT_BACKOFF_MIN_MS;
     xEventGroupClearBits(s_events, BIT_CONNECTED | BIT_FAIL | BIT_GOT_IP);
 
@@ -328,9 +321,6 @@ bool wifi_mgr_connect(const char *ssid, const char *password, int timeout_ms) {
 
 done:
     s_connecting = false;          // initial-attempt window is over
-    portENTER_CRITICAL(&s_join_lock);
-    s_join_ssid[0] = '\0';
-    portEXIT_CRITICAL(&s_join_lock);
     atomic_store_explicit(&s_connect_pending, false,
                           memory_order_release);
     xSemaphoreGive(s_scan_mutex);
@@ -367,21 +357,9 @@ void wifi_mgr_disconnect(void) {
     xEventGroupClearBits(s_events, BIT_CONNECTED | BIT_GOT_IP);
 }
 
-bool wifi_mgr_joining(char *ssid, size_t cap) {
-    portENTER_CRITICAL(&s_join_lock);
-    bool joining = s_join_ssid[0] != '\0';
-    if (joining && ssid && cap) strlcpy(ssid, s_join_ssid, cap);
-    portEXIT_CRITICAL(&s_join_lock);
-    return joining;
-}
-
 bool wifi_mgr_is_connected(void) {
     if (!s_inited) return false;
     return (xEventGroupGetBits(s_events) & BIT_GOT_IP) != 0;
-}
-
-esp_netif_t *wifi_mgr_get_netif(void) {
-    return s_sta_netif;
 }
 
 int wifi_mgr_scan(wifi_scan_entry_t *out, int max_entries, uint8_t channel,

@@ -83,8 +83,6 @@ static bool s_synced = false;
 static bool s_advertising_enabled = false;
 static bool s_advertising_active = false;
 static bool s_plaintext_status_blocked = false;
-static ble_companion_t s_companion = {0};
-static bool s_companion_advertising = false;
 
 static SemaphoreHandle_t s_tx_mutex = NULL;
 static SemaphoreHandle_t s_rx_mutex = NULL;
@@ -316,8 +314,8 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
     ESP_LOGI(TAG, "RX action: %s", act);
 
     if (!decrypted && strcmp(act, "pairing_client_hello") == 0 && config_setup_complete()) {
-        // BLE outlives setup only for a companion service (Muse phone setup).
-        // Re-pairing goes through unpair/reset, never a new session here.
+        // Setup is complete. Re-pairing goes through unpair/reset, never a
+        // new session here.
         ble_server_send_status("error_pairing_unavailable");
     } else if (!decrypted && strcmp(act, "pairing_client_hello") == 0) {
         char *reply = NULL;
@@ -794,10 +792,6 @@ void ble_server_full_shutdown(void) {
 // ---- GAP / NimBLE host wiring ----------------------------------------------
 
 static int gap_event_cb(struct ble_gap_event *event, void *arg) {
-    int companion_rc = 0;
-    if (s_companion.on_gap_event && !s_shutting_down) {
-        companion_rc = s_companion.on_gap_event(event);
-    }
     switch (event->type) {
         case BLE_GAP_EVENT_CONNECT:
             if (s_shutting_down) break;
@@ -824,7 +818,6 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
             factory_test_on_disconnect();
             if (s_cb.on_client_disconnected) s_cb.on_client_disconnected();
             if (!s_shutting_down && s_advertising_enabled) start_advertising();
-            else if (!s_shutting_down && s_companion_advertising) start_advertising();
             break;
         case BLE_GAP_EVENT_SUBSCRIBE:
             if (event->subscribe.attr_handle == s_tx_handle) {
@@ -842,16 +835,13 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
         default:
             break;
     }
-    return companion_rc;
+    return 0;
 }
 
 static void start_advertising(void) {
     if (s_shutting_down) return;
-    // The companion service keeps the device visible after setup.
-    if (!s_companion_advertising) {
-        if (config_setup_complete()) return;
-        if (!s_advertising_enabled) return;
-    }
+    if (config_setup_complete()) return;
+    if (!s_advertising_enabled) return;
     if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE) return;
     if (s_advertising_active) return;
     struct ble_gap_adv_params advp = {0};
@@ -960,14 +950,6 @@ void ble_server_start(const char *device_name, const ble_callbacks_t *cb) {
     rc = ble_gatts_add_svcs(ft);
     if (rc != 0) ESP_LOGE(TAG, "ft gatts_add_svcs rc=%d", rc);
 
-    if (s_companion.svcs) {
-        rc = ble_gatts_count_cfg(s_companion.svcs);
-        if (rc != 0) ESP_LOGE(TAG, "companion gatts_count_cfg rc=%d", rc);
-        rc = ble_gatts_add_svcs(s_companion.svcs);
-        if (rc != 0) ESP_LOGE(TAG, "companion gatts_add_svcs rc=%d", rc);
-    }
-    if (s_companion.configure_host) s_companion.configure_host();
-
     ble_svc_gap_device_name_set(device_name);
 
     ble_hs_cfg.sync_cb = on_sync;
@@ -1041,34 +1023,6 @@ void ble_server_stop_advertising(bool disconnect_client) {
         link_pairing_reset();
         s_plaintext_status_blocked = false;
     }
-    if (s_companion_advertising && s_synced) start_advertising();
-}
-
-void ble_server_set_companion(const ble_companion_t *companion) {
-    if (s_started) return;
-    if (companion) {
-        s_companion = *companion;
-    } else {
-        memset(&s_companion, 0, sizeof(s_companion));
-    }
-}
-
-void ble_server_set_companion_advertising(bool enabled) {
-    s_companion_advertising = enabled;
-    if (!s_started || s_shutting_down) return;
-    if (enabled) {
-        if (s_synced) start_advertising();
-    } else if (!s_advertising_enabled && s_advertising_active) {
-        int rc = ble_gap_adv_stop();
-        if (rc != 0) {
-            ESP_LOGD(TAG, "adv_stop rc=%d", rc);
-        }
-        s_advertising_active = false;
-    }
-}
-
-bool ble_server_is_started(void) {
-    return s_started && !s_shutting_down;
 }
 
 bool ble_server_has_connection(void) {
