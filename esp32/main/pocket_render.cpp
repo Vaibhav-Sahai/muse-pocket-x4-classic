@@ -106,11 +106,14 @@ void render_task(void *) {
 }
 
 void sleep_now() {
-    locked([&] {
+    // One step, so a render pass that sees `sleeping` also finishes this ticket.
+    uint32_t ticket = locked([&] {
         sleeping = true;
         force_full = true;
+        return ++requested_frame;
     });
-    if (!await_frame(request_frame())) {
+    notify();
+    if (!await_frame(ticket)) {
         ESP_LOGE(TAG, "sleep screen or panel power-down failed; leaving recovery buttons active");
         locked([&] {
             sleeping = false;
