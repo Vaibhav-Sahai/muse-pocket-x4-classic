@@ -11,6 +11,7 @@ Read [README.md](README.md), then the guide relevant to the task:
 - [Build and private packaging](docs/build.md).
 - [Installation and recovery](docs/install.md).
 - [Commands and behavior](docs/usage.md).
+- [Simulator](docs/simulator.md), to try screen changes without a reader.
 - [Contributing and verification](CONTRIBUTING.md).
 - [Reusable agent skill](skills/muse-pocket/SKILL.md).
 
@@ -33,6 +34,7 @@ Read [README.md](README.md), then the guide relevant to the task:
 | `esp32/components/xteink_epd` | Native ESP-IDF compatibility and FreeInk panel drivers |
 | `esp32/sdkconfig.defaults` | X4 Classic build settings |
 | `esp32/tools/pocket` | Build helper, private packager and focused tests |
+| `esp32/tools/simulator` | Runs the Pocket code on a computer; its results are not evidence about a real panel |
 
 ## Boundaries that matter
 

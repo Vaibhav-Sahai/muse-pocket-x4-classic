@@ -11,6 +11,7 @@ With ESP-IDF 6.0.1 activated:
 ```sh
 esp32/tools/pocket/build-classic.sh
 python3 -m unittest discover -s esp32/tools/pocket -p 'test_*.py' -v
+python3 -m unittest discover -s esp32/tools/simulator -p 'test_*.py' -v
 python3 tools/check_public_tree.py
 git diff --check
 ```
@@ -18,6 +19,10 @@ git diff --check
 The focused tests verify private packaging integrity, rejection of wrong-chip or
 corrupted images, and the recovery digest. They do not verify a physical panel,
 the Muse service or a real recovery round trip.
+
+The [simulator](docs/simulator.md) runs the screen code without a reader or
+ESP-IDF. A result from it is not evidence about a physical panel; say which one
+you used.
 
 For shared SDK changes, run the relevant tests in `esp32/tests` too. The full
 suite compiles host C/C++ harnesses; it needs `cc`, `c++`, `cmake`, `pkg-config`, a
@@ -29,8 +34,8 @@ cd esp32
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The Pocket CI workflow builds the X4 Classic and runs the focused and
-SDK host tests without an SDK token. Do not put user credentials into CI or upload packaged private firmware
+The Pocket CI workflow builds the X4 Classic and runs the focused,
+simulator and SDK host tests without an SDK token. Do not put user credentials into CI or upload packaged private firmware
 as an Actions artifact. Changes that need hardware should say which panel was
 tested and whether the evidence is a log, a photo or a user's confirmation.
 
