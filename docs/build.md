@@ -1,8 +1,8 @@
 # Build your own firmware
 
 ESP-IDF is Espressif's set of tools for compiling ESP32 firmware. Muse Pocket
-requires **version 6.0.1** and targets the **ESP32-S3** inside the X4 Pro and
-X4 Classic. Use macOS or Linux, or a Linux environment on Windows such as WSL.
+requires **version 6.0.1** and targets the **ESP32-S3** inside the X4
+Classic. Use macOS or Linux, or a Linux environment on Windows such as WSL.
 
 ## 1. Install and activate ESP-IDF
 
@@ -21,20 +21,17 @@ output must include `v6.0.1`.
 ## 2. Get the source and build
 
 ```sh
-git clone https://github.com/viticci/muse-pocket.git
-cd muse-pocket
-esp32/tools/pocket/build.sh          # X4 Pro
-esp32/tools/pocket/build-classic.sh  # X4 Classic
+git clone https://github.com/Vaibhav-Sahai/muse-pocket-x4-classic.git
+cd muse-pocket-x4-classic
+esp32/tools/pocket/build-classic.sh
 python3 -m unittest discover -s esp32/tools/pocket -p 'test_*.py' -v
 ```
 
-Run the helper for your reader. The application image is
-`esp32/build-xteink-s3/muse-gadget.bin` for the X4 Pro and
-`esp32/build-xteink-classic-s3/muse-gadget.bin` for the X4 Classic. It contains
+The application image is `esp32/build-xteink-classic-s3/muse-gadget.bin`. It contains
 a reserved empty token field and cannot pair until you package a private copy.
 Do not put the token into source, `sdkconfig`, shell arguments or a commit.
 
-Each build helper selects its board's settings and a separate build directory.
+The build helper selects the X4 Classic settings and a separate build directory.
 It does **not** flash the device. A new checkout fetches its managed
 dependencies during the first build, so that step needs Internet access.
 
@@ -44,12 +41,6 @@ Create your own token at [Muse SDK tokens](https://gadgets.muse.ai/settings/sdk-
 then run:
 
 ```sh
-# X4 Pro
-python3 esp32/tools/pocket/package_private.py \
-  esp32/build-xteink-s3/muse-gadget.bin \
-  artifacts/muse-pocket-x4-pro-private.bin
-
-# X4 Classic
 python3 esp32/tools/pocket/package_private.py \
   esp32/build-xteink-classic-s3/muse-gadget.bin \
   artifacts/muse-pocket-x4-classic-private.bin
@@ -79,7 +70,7 @@ In the activated ESP-IDF terminal:
 
 ```sh
 python -m esptool --chip esp32s3 image-info \
-  artifacts/muse-pocket-x4-pro-private.bin        # or the Classic private image
+  artifacts/muse-pocket-x4-classic-private.bin
 ```
 
 Check that it reports **ESP32-S3**, a valid checksum and a valid validation hash.
@@ -93,8 +84,7 @@ Now follow [installation](install.md).
 - **Wrong target or settings:** use the Pocket helper, not the upstream SDK's
   default build, which targets a different board.
 - **Old generated settings:** a build directory's `sdkconfig` can override changed
-  defaults. Preserve anything you need, then create a clean build directory for
-  your board. Do not copy tokens into it.
+  defaults. Preserve anything you need, then create a clean build directory. Do not copy tokens into it.
 - **Private terminal unavailable:** use a trusted pipe with `--token-stdin`.
 
 Never run the generated `idf.py flash` instructions for this reader. They write

@@ -14,8 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-<!-- Modified by Muse Pocket: human documentation for the X4 Pro companion. -->
-# X4 Pro companion firmware
+<!-- Modified by Muse Pocket: human documentation for the X4 Classic companion. -->
+# X4 Classic companion firmware
 
 This directory contains Muse Pocket's ESP32-S3 firmware and the retained
 components of the Muse Gadget SDK. Start with the repository's
@@ -26,18 +26,18 @@ components of the Muse Gadget SDK. Start with the repository's
 Build from the repository root:
 
 ```sh
-esp32/tools/pocket/build.sh
+esp32/tools/pocket/build-classic.sh
 ```
 
-Use **ESP-IDF 6.0.1**. The helper selects the X4 Pro profile, creates an
+Use **ESP-IDF 6.0.1**. The helper selects the X4 Classic profile, creates an
 uncredentialed application image, and never flashes a reader. A separate
 private-packaging step adds your own Muse SDK token using a hidden prompt.
 
-Install only that private application image through CrossPoint 1.6.5's SD-card
-firmware updater. **Do not use `idf.py flash` on the X4 Pro.** Keep the reader's
+Install only that private application image through CrossPoint 2.0.0 x4c's SD-card
+firmware updater. **Do not use `idf.py flash` on this reader.** Keep the reader's
 bootloader, partition table and CrossPoint recovery slot intact.
 
 The original SDK supports other boards and contains tools for them; Muse Pocket
-qualifies the X4 Pro path only. For upstream SDK documentation, see
+qualifies the X4 Classic path only. For upstream SDK documentation, see
 [facebookincubator/muse-gadget-sdk](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/esp32).
 For coding agents, read [AGENTS.md](AGENTS.md).

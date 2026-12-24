@@ -1,18 +1,15 @@
 # Install, pair and recover
 
-This guide covers the **Xteink X4 Pro** and the **Xteink X4 Classic** (the
-X4 V2), each with CrossPoint installed first: **1.6.5 for X4 Pro** or
-**2.0.0 x4c for X4 Classic**. The ordinary X4 and X3 are different devices.
+This guide covers the **Xteink X4 Classic** (the X4 V2) with **CrossPoint
+2.0.0 x4c** installed first. The X4 Pro, ordinary X4 and X3 are different
+devices.
 Get CrossPoint and its current installation instructions from the
-[official installer](https://crosspointreader.com), selecting the build for
-your reader. The project's cable-free initial installation was tested through
-the official Xteink Unlocker on macOS, starting from stock XT V7.4.4; the
-Classic port was installed the same way, through CrossPoint 2.0.0 x4c's SD
-updater on a physical Classic.
+[official installer](https://crosspointreader.com), selecting the
+**X4 Classic / x4c** build. Installation was tested through CrossPoint 2.0.0
+x4c's SD updater on a physical Classic.
 
-Build and package the image for your board (see [build](build.md)) and never
-install the other board's image: the wiring, panel probe and pinned recovery
-image all differ.
+Never install this image on another reader: the wiring, panel probe and pinned
+recovery image all differ.
 
 Keep the reader charged during updates. Use the [private app image you built](build.md),
 not a bootloader, partition table, merged flash image or someone else's binary.
@@ -45,8 +42,7 @@ table, and it keeps existing pairing and Wi-Fi storage.
 On first boot, press **Right** to open Muse Pocket Settings. The recovery row
 should say **Return to CrossPoint**. If it says **CrossPoint not verified**, stop
 and check the installed version and build: this firmware deliberately confirms
-only the exact official CrossPoint image for your board (1.6.5 X4 Pro, or
-2.0.0 x4c on the Classic). Do not bypass the check.
+only the exact official CrossPoint 2.0.0 x4c image. Do not bypass the check.
 A new image whose local startup check fails can return to CrossPoint after five
 minutes. Initial Muse pairing does not need to finish within that time.
 
@@ -69,16 +65,7 @@ In Muse Pocket Settings, select **Return to CrossPoint** and hold **Power for
 3 seconds**. For the startup recovery path, hold **Right while starting** the
 reader; keep it held for at least 1.2 seconds.
 
-Recovery checks the other firmware slot against the exact official image for
-your board:
-
-X4 Pro:
-
-- Version: CrossPoint 1.6.5, X4 Pro.
-- Length: `5632640` bytes.
-- SHA256: `9ebd6ef1e0bb39ff8dcbff3947f938cb6158a1bcb1769d3811cb8bc6c6667eab`.
-
-X4 Classic:
+Recovery checks the other firmware slot against this exact official image:
 
 - Version: CrossPoint 2.0.0, x4c.
 - Length: `5364592` bytes.

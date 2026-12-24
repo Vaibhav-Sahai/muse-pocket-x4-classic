@@ -1,15 +1,15 @@
-<!-- Modified by Muse Pocket: adds X4 Pro documentation and build routing. -->
-# Muse Pocket X4 Pro profile
+<!-- Modified by Muse Pocket: adds X4 Classic documentation and build routing. -->
+# Muse Pocket X4 Classic profile
 
-Muse Pocket uses `sdkconfig.xteink-x4-pro`, the **ESP32-S3** target, 16 MB flash
-and octal PSRAM. Build it with `esp32/tools/pocket/build.sh` from the repository
+Muse Pocket uses `sdkconfig.xteink-x4-classic`, the **ESP32-S3** target, 16 MB flash
+and octal PSRAM. Build it with `esp32/tools/pocket/build-classic.sh` from the repository
 root. Its portrait display is 480×800, with a 480×480 character canvas.
 
-The SSD1677 variant was physically tested. Included UC8179 and UC8279 probes and
-drivers are not yet physically qualified here. The normal X4 and X3 use different
-hardware. Follow the [root installation guide](../../docs/install.md), rather
+The firmware was tested on a physical Classic whose panel variant is not known.
+SSD1677, UC8179 and UC8279 probes and drivers are included. The X4 Pro, normal X4
+and X3 use different hardware. Follow the [root installation guide](../../docs/install.md), rather
 than another board's flash helper. Muse Pocket preserves the exact CrossPoint
-1.6.5 X4 Pro application as recovery.
+2.0.0 x4c application as recovery.
 
 The tables below are retained upstream board reference material; they do not
 establish Muse Pocket support or update instructions for those boards.

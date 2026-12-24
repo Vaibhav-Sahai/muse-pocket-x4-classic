@@ -14,24 +14,22 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-<!-- Modified by Muse Pocket: X4 Pro/Classic-specific build and installation guidance. -->
-# X4 Pro / X4 Classic firmware work
+<!-- Modified by Muse Pocket: X4 Classic-specific build and installation guidance. -->
+# X4 Classic firmware work
 
 For this repository, follow [the root agent guide](../AGENTS.md) and the
-[Muse Pocket skill](../skills/muse-pocket/SKILL.md). The supported products are
-**Xteink X4 Pro** and **Xteink X4 Classic**, target **esp32s3**.
+[Muse Pocket skill](../skills/muse-pocket/SKILL.md). The only supported product is
+the **Xteink X4 Classic**, target **esp32s3**.
 
-Build from the repository root with `esp32/tools/pocket/build.sh` (X4 Pro) or
-`esp32/tools/pocket/build-classic.sh` (X4 Classic). The helpers select ESP-IDF
-6.0.1 and `devices/sdkconfig.xteink-x4-pro` /
-`devices/sdkconfig.xteink-x4-classic` respectively. Add the user's own SDK
+Build from the repository root with
+`esp32/tools/pocket/build-classic.sh`. The helper uses ESP-IDF 6.0.1 and
+`devices/sdkconfig.xteink-x4-classic`. Add the user's own SDK
 token only afterward with the private packager; never put it in `sdkconfig`.
 
 Install through CrossPoint's **Settings → System → SD Card Firmware Update**,
-using only the application image for that board. **Never run `idf.py flash` for
+using only the private application image. **Never run `idf.py flash` for
 this reader.** It would overwrite the bootloader and partition table. Keep the
-pinned CrossPoint image for the board in the other slot (1.6.5 X4 Pro, or
-2.0.0 x4c on the Classic), and leave remote Muse OTA disabled.
+pinned CrossPoint 2.0.0 x4c image in the other slot, and leave remote Muse OTA disabled.
 
 Read [build](../docs/build.md), [install/recovery](../docs/install.md) and
 [commands](../docs/usage.md) as needed. The retained SDK tools for other boards
