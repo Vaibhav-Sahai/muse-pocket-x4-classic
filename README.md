@@ -52,7 +52,7 @@ beside each button shows what it does. The connection state shows above the icon
 until the reader is connected.
 
 Your Muse sends the character and the captions; the firmware does not
-independently know what Muse is doing. The original neutral display icon stays
+independently know what Muse is doing. The default character stays
 visible until an image arrives.
 
 ## Pairing and sending updates
@@ -106,8 +106,11 @@ No personal tools or secret-manager integration are required.
 Source is under [Apache-2.0](LICENSE), except the dependencies listed in
 [NOTICE](NOTICE). Display drivers come from
 [FreeInk](https://github.com/Free-Ink/freeink-sdk) under MIT; the font keeps its
-original license. The SDK's license-excluded Jollybot art
-is not included; the default display icon is original Apache-2.0 source.
+original license.
+
+The default character is Jollybot, which belongs to Meta. Meta owns the rights to
+it, and the Apache License does not cover it. Muse Pocket is not made or endorsed
+by Meta. See [NOTICE](NOTICE) before you reuse it.
 
 Muse pairing also requires accepting the
 [Gadget SDK Terms](https://gadgets.muse.ai/sdk-terms).

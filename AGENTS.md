@@ -93,5 +93,7 @@ files and Git history for credential and artifact hazards without printing
 matches. Review its result before publishing, along with `git status` and the
 actual staged file list. Passing this check does not make a private binary public.
 
-Preserve upstream license headers and the modification notices. Do not add the
-SDK's license-excluded Jollybot art or generated user avatars to this repository.
+Preserve upstream license headers and the modification notices. Do not add
+generated user avatars, or more of the SDK's license-excluded Jollybot art, to this
+repository. The one exception is `esp32/avatar/plushie.inc`: keep its credit to
+Meta there and in `NOTICE`.

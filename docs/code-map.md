@@ -17,7 +17,7 @@ Building is in [build.md](build.md). What each button does is in [usage.md](usag
 | `esp32/components/noise_core` | SDK encryption for the Muse connection | No |
 | `esp32/components/product_info` | SDK product details | Rarely |
 | `esp32/components/xteink_epd` | E-paper drivers copied from FreeInk, plus a small compatibility layer. See its `UPSTREAM.md` | Only for panel problems |
-| `esp32/avatar` | The neutral icon. `esp32/tools/gen_plushie.py` replaces it in your own build | See [Show a plushie](build.md#show-a-plushie) |
+| `esp32/avatar` | The default character, which is Meta's Jollybot, and a neutral icon. `esp32/tools/gen_plushie.py` adds your own | See [Change the plushie](build.md#change-the-plushie) and [NOTICE](../NOTICE) |
 | `esp32/sdkconfig.defaults` | The one build settings file | Yes |
 | `esp32/tools/pocket` | Build script, private packager, art generator, Pocket tests | Yes |
 | `esp32/tools/simulator` | Runs the Pocket code on your computer. See [simulator.md](simulator.md) | When the hardware or an ESP-IDF call it uses changes |
@@ -90,7 +90,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | `pocket_caption_history.h` | 52 | The last 5 captions |
 | `pocket_pomodoro.h` | 112 | Timer logic |
 | `pixel_font.c`, `.h` | 157 | The bitmap font |
-| `esp32/avatar/happy_anim.c`, `.h` | 139 | Neutral icon, awake and asleep, shown until Muse sends a character and on the Sleeping screen |
+| `esp32/avatar/happy_anim.c`, `.h` | 142 | Picks the default character: your own, else `plushie.inc`, else a neutral icon. Awake and asleep, shown until Muse sends a character and on the Sleeping screen |
 
 ### Storage and recovery
 

@@ -45,7 +45,7 @@ put `--panel uc8179` or `--panel uc8279` straight after `run.py`.
 
 | Part | In the simulator |
 | --- | --- |
-| Everything in `esp32/main/pocket` except the token slot, the font, the Side Left button, the neutral icon | The real code, unchanged |
+| Everything in `esp32/main/pocket` except the token slot, the font, the Side Left button, the default character | The real code, unchanged |
 | Panel drivers | The real code, unchanged. The simulated panel receives their commands |
 | Panel | Keeps ink between refreshes, ghosts, flashes, and keeps its picture without power |
 | Buttons, battery gauge, saved settings, sleep, wake, restart | Simulated at the pin or ESP-IDF call |

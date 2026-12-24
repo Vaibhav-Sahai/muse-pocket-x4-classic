@@ -21,7 +21,7 @@ pixels. It uses two frames: one for when the reader is awake and one, with close
 eyes, for the Sleeping screen. Each is cleaned up for black ink on white paper:
 the background and any loose sparkles go, the plushie gets a black outline, and
 its colours become four shades. The result goes to avatar/private, which Git
-ignores, and avatar/happy_anim.c uses it instead of the neutral icon when it is
+ignores, and avatar/happy_anim.c uses it instead of the default one when it is
 there. Delete that folder to go back.
 
 Art has its own license. Unless yours lets you, never commit the result or share
@@ -132,7 +132,7 @@ def main():
     lines += ["};", ""]
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text("\n".join(lines))
-    # A build that already has the neutral icon does not know about the new file.
+    # A build that already has another picture does not know about the new file.
     (AVATAR / "happy_anim.c").touch()
     print(f"{OUT}: frames {chosen[0]} and {chosen[1]} of {frames}")
 

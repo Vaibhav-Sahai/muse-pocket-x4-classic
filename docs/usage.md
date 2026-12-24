@@ -146,7 +146,7 @@ which can leave a faint trace; after ten of those the display does a full refres
 | --- | --- | --- |
 | `display.draw_url` | `url`, optional `row` | Draw an image; keep the caption |
 | `pocket.set_status` | `text`, up to 240 UTF-8 bytes | Set the caption below the character |
-| `display.show_animation` | None | Return to the neutral placeholder icon |
+| `display.show_animation` | None | Return to the default character |
 
 Use a **baseline JPEG** prepared for the **480×480 character canvas**, or
 big-endian RGB565 data. Gray is converted to black and white with dithering.
