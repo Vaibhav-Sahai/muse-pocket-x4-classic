@@ -52,13 +52,21 @@ bool initialized = false;
 i2c_master_bus_handle_t i2c_bus;
 } // namespace
 
+// Takes the lock itself, so call it without holding the lock.
 void save_settings() {
+    int cadence_now;
+    bool flipped_now;
+    {
+        Locked hold;
+        cadence_now = cadence;
+        flipped_now = flipped;
+    }
     nvs_handle_t h;
     if (nvs_open("muse_pocket", NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
-    nvs_set_u8(h, "cadence", cadence);
-    nvs_set_u8(h, "flip", flipped);
+    nvs_set_u8(h, "cadence", cadence_now);
+    nvs_set_u8(h, "flip", flipped_now);
     nvs_commit(h);
     nvs_close(h);
 }
