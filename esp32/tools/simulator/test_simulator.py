@@ -2,14 +2,17 @@
 """The reader's firmware, run on the simulated hardware, does what docs/usage.md says."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compare import compare
 from run import Live
+import reader
 from reader import PANELS, Crash, Reader, build, png
 
 APPS = ("Status", "Quotes", "Weather", "Brief", "History", "Pomodoro", "Info", "Settings")
@@ -436,6 +439,30 @@ class Simulator(Simulated):
         reader.set_live(1, skip_refreshes=True)
         simulated, real = seconds_for_a_redraw()
         self.assertGreater(real, 1.2)
+
+
+class Building(unittest.TestCase):
+    def test_a_file_saved_while_it_compiles_is_compiled_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "small.c"
+            source.write_text("int main(void) { return 1; }\n")
+            compiled, run = [], subprocess.run
+
+            def save_meanwhile(command, **options):
+                result = run(command, **options)
+                if "-c" in command:
+                    compiled.append(command)
+                    if len(compiled) == 1:
+                        source.write_text("int main(void) { return 2; }\n")
+                        os.utime(command[-1]) # the compiler had read it, but writes last
+                return result
+
+            with mock.patch.multiple(reader, FIRMWARE=[source], SIMULATOR=[]), \
+                    mock.patch.object(subprocess, "run", save_meanwhile):
+                for _ in range(3):
+                    program = reader.build_in(Path(folder), False)
+            self.assertEqual(run([str(program)]).returncode, 2)
+            self.assertEqual(len(compiled), 2)
 
 
 class Replaying(Simulated):
