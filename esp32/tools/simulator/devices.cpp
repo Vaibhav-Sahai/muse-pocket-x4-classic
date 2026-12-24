@@ -2,9 +2,11 @@
 #include "panel.h"
 #include "simulator.h"
 #include "BoardConfig.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <random>
 
@@ -93,6 +95,14 @@ uint64_t wake_pins = 0;
 namespace sim {
 void set_button(int gpio, bool pressed) {
     pins[gpio].pressed = pressed;
+}
+
+bool any_button_down() {
+    return std::any_of(std::begin(pins), std::end(pins), [](const Pin &pin) { return pin.pressed; });
+}
+
+bool panel_busy() {
+    return panel->busy();
 }
 
 void set_held_pins(uint64_t mask) {

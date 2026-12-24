@@ -101,15 +101,27 @@ def save_screens(panel, folder, ghosting):
     return 0
 
 
-class Live:
-    """The reader behind the web page. Rebuilds and restarts it when a source file changes."""
+SPEEDS = {"0.25": (0.25, False), "1": (1, False), "skip": (1, True), "4": (4, False),
+          "20": (20, False)}
 
-    def __init__(self, panel):
+
+class Live:
+    """The reader behind the web page.
+
+    When a source file changes it rebuilds, then does everything you did since the last
+    restart again, at once, so the new code is on the screen you were looking at.
+    """
+
+    def __init__(self, panel, program=None):
         self.log, self.log_start = [], 0
         self.problem = ""
         self.lock = threading.Lock()
-        self.reader = Reader(panel, live=1, on_log=self.add_log)
-        threading.Thread(target=self.watch, daemon=True).start()
+        self.speed = "1"
+        self.turn = threading.RLock() # nobody presses or looks during a replay
+        self.history = [] # (when, action, value, body) since the last restart
+        self.seen = 0 # the reader's clock when it last answered
+        self.replays = 0
+        self.reader = Reader(panel, program, on_log=self.add_log)
 
     def add_log(self, line):
         with self.lock:
@@ -130,7 +142,7 @@ class Live:
 
         seen = newest()
         while True:
-            time.sleep(0.7)
+            time.sleep(0.2)
             if (now := newest()) == seen:
                 continue
             seen = now
@@ -138,24 +150,75 @@ class Live:
             try:
                 program = build()
                 self.problem = ""
-                self.reader.restart(program)
+                self.replay(program)
             except (BuildError, Crash) as error:
                 self.problem = str(error)
 
-    def update(self, since):
+    def clock(self):
         try:
-            state = self.reader.state()
-        except Crash as error:
-            state, self.problem = None, str(error)
+            self.seen = self.reader.clock()
+        except Crash:
+            pass
+        return self.seen
+
+    def replay(self, program):
+        with self.turn:
+            history, end, last = self.history, self.clock(), 0
+            self.history = []
+            self.replays += 1
+            try:
+                self.reader.rewind(program)
+                for when, *action in history:
+                    self.reader.run(min(when - last, 3600)) # an hour takes a quarter second
+                    last = when
+                    self.do(*action)
+                # After a crash the end is unknown: allow the last press a second to work.
+                self.reader.run(min(max(end - last, 1), 3600))
+            except Crash: # the next change replays all of it again
+                self.history, self.seen = history, end
+                raise
+            finally:
+                self.reader.set_live(*SPEEDS[self.speed])
+
+    def glass(self):
+        with self.turn:
+            return self.reader.glass()
+
+    def update(self, since):
+        with self.turn:
+            try:
+                self.clock()
+                state = self.reader.state()
+            except Crash as error:
+                state, self.problem = None, str(error)
         with self.lock:
             lines = self.log[max(0, since - self.log_start):]
             end = self.log_start + len(self.log)
         return {"state": state, "problem": self.problem, "panel": self.reader.panel,
                 "crosspoint": self.reader.in_crosspoint, "boots": self.reader.boots,
-                "warnings": self.reader.all_warnings(), "world": self.reader.world,
+                "replays": self.replays, "warnings": self.reader.all_warnings(),
+                "world": {**self.reader.world, "speed": self.speed},
                 "log": lines, "log_end": end}
 
-    def do(self, action, value, body):
+    def do(self, action, value="", body=b""):
+        with self.turn:
+            if action == "restart":
+                self.problem, self.history = "", []
+                self.reader.restart()
+                return True
+            if action == "speed" and value in SPEEDS:
+                self.speed = value
+                self.reader.set_live(*SPEEDS[value])
+                return True
+            # Before doing it, so that a press which crashes the firmware is tried again too.
+            self.seen = self.reader.clock()
+            self.history.append((self.seen, action, value, body))
+            if not self.perform(action, value, body):
+                self.history.pop()
+                return False
+            return True
+
+    def perform(self, action, value, body):
         reader = self.reader
         if action in ("hold", "release") and value in BUTTONS:
             getattr(reader, action)(value)
@@ -165,8 +228,6 @@ class Live:
             if value not in allowed:
                 return False
             reader.set(action, value)
-        elif action == "speed" and value in ("0.25", "1", "4", "20"):
-            reader.set_live(float(value))
         elif action == "caption":
             reader.caption(body.decode(errors="replace"))
         elif action == "name":
@@ -175,9 +236,6 @@ class Live:
             reader.picture(body)
         elif action == "phone":
             reader.phone()
-        elif action == "restart":
-            self.problem = ""
-            reader.restart()
         else:
             return False
         return True
@@ -185,6 +243,8 @@ class Live:
 
 def serve(panel, port, open_browser):
     live = Live(panel)
+    live.reader.set_live(*SPEEDS[live.speed])
+    threading.Thread(target=live.watch, daemon=True).start()
 
     class Handler(BaseHTTPRequestHandler):
         def allowed(self):
@@ -213,7 +273,7 @@ def serve(panel, port, open_browser):
                 self.answer("application/json", json.dumps(live.update(since)).encode())
             elif path == "/glass":
                 try:
-                    self.answer("application/octet-stream", live.reader.glass() or b"")
+                    self.answer("application/octet-stream", live.glass() or b"")
                 except Crash:
                     self.send_error(503)
             else:

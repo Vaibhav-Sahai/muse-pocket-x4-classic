@@ -103,7 +103,8 @@
 
   <fieldset><legend>This page</legend>
     <label class="row"><span>Speed</span><select id="speed"><option value="0.25">¼ ×, to watch a refresh</option>
-      <option value="1" selected>Real time</option><option value="4">4 ×</option><option value="20">20 ×</option></select></label>
+      <option value="1" selected>Real time</option>
+      <option value="skip">Real time, no waiting for refreshes</option><option value="4">4 ×</option><option value="20">20 ×</option></select></label>
     <label class="row"><span>Size</span><input id="size" type="range" min="150" max="480" value="400"></label>
     <label class="row"><span>Turn over</span><input id="turned" type="checkbox"></label>
   </fieldset>
@@ -214,7 +215,7 @@ async function follow() {
       if (atEnd) log.scrollTop = log.scrollHeight;
     }
     logEnd = now.log_end;
-    const seen = state ? [now.boots, state.full_refreshes, state.fast_refreshes].join() : "";
+    const seen = state ? [now.replays, now.boots, state.full_refreshes, state.fast_refreshes].join() : "";
     if (state && (seen !== drawn || !settled)) {
       settled = !state.refreshing && seen === drawn; // one more look after it stops
       drawn = seen;
@@ -233,7 +234,7 @@ async function follow() {
     $("problem").style.display = now.problem ? "block" : "none";
     $("problem-title").textContent = now.problem.startsWith("the simulated") ? "The firmware crashed" : "The change does not build";
     if ($("problem-text").textContent !== now.problem) $("problem-text").textContent = now.problem;
-    for (const name of ["link", "battery"])
+    for (const name of ["link", "battery", "speed"])
       if (document.activeElement !== $(name)) $(name).value = now.world[name];
     for (const name of ["verified", "autoreply"]) $(name).checked = now.world[name] === "1";
     showBattery();

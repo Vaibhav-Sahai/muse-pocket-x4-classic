@@ -8,6 +8,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 from pathlib import Path
 import queue
 import re
@@ -76,6 +77,13 @@ def newest_input(depfile):
 def build(sanitize=False):
     """Compile what changed and return the program's path."""
     out = HERE / "build" / ("sanitize" if sanitize else "normal")
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "lock", "w") as lock: # the live page and the tests may build at once
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return build_in(out, sanitize)
+
+
+def build_in(out, sanitize):
     headers = out / "idf"
     for name in IDF_HEADERS:
         write_if_changed(headers / name, '#include "fake_idf.h"\n')
@@ -173,6 +181,7 @@ class Reader:
         self.state_dir = str(state_dir)
         self._lock = threading.RLock()
         self._process = None
+        self._remember_start()
         self._start(0)
 
     def __enter__(self):
@@ -188,6 +197,14 @@ class Reader:
                 self._own_dir.cleanup()
 
     # --- one process per boot ---
+
+    def _remember_start(self):
+        """Keep what rewind() needs."""
+        self._ended = 0 # microseconds spent in earlier boots since this start
+        self._first = {"boots": self.boots, "warnings": self.warnings, "held": set(self.held),
+                       "world": dict(self.world), "name": self.name}
+        self._first_files = {path.name: path.read_bytes()
+                             for path in Path(self.state_dir).iterdir()}
 
     def _start(self, held_pins):
         self.in_crosspoint = False
@@ -278,6 +295,7 @@ class Reader:
             pass # a command it did not get to read
         self._process = None
         self.last_reset = reset
+        self._ended += reset["time"]
         self.warnings += reset["warnings"]
         self._boot_warnings = 0
         self.world["link"] = reset["link"]
@@ -298,9 +316,9 @@ class Reader:
     def run(self, seconds):
         """Let simulated time pass, through restarts if there are any."""
         with self._lock:
-            left = round(seconds * 1000)
+            left = round(seconds * 1_000_000)
             while not self.in_crosspoint and self._ask(f"run {left}") is None:
-                left = self.last_reset["left"] // 1000
+                left = self.last_reset["left"]
 
     def hold(self, button):
         self.held.add(button)
@@ -336,16 +354,37 @@ class Reader:
         """A phone finds the unpaired reader and asks to pair."""
         self._command("phone")
 
-    def set_live(self, speed):
-        self.live = speed
-        self._command(f"live {speed}")
+    def set_live(self, speed, skip_refreshes=False):
+        self.live = f"{speed} {int(skip_refreshes)}"
+        self._command(f"live {self.live}")
 
     def restart(self, program=None):
         with self._lock:
             self._stop()
             self.warnings, self._boot_warnings = self.all_warnings(), 0
             self.program = program or self.program
+            self._remember_start()
             self._start(0)
+
+    def rewind(self, program):
+        """Back to how things were at the last restart(), but with this program and not live."""
+        with self._lock:
+            self._stop()
+            for path in Path(self.state_dir).iterdir():
+                path.unlink()
+            for name, data in self._first_files.items():
+                Path(self.state_dir, name).write_bytes(data)
+            self.boots, self.warnings = self._first["boots"], self._first["warnings"]
+            self.held, self.world = set(self._first["held"]), dict(self._first["world"])
+            self.name = self._first["name"]
+            self.program, self.live, self._ended, self._boot_warnings = program, None, 0, 0
+            self._start(0)
+
+    def clock(self):
+        """Simulated seconds since the last restart(), through any reboots."""
+        with self._lock:
+            state = self.state()
+            return (self._ended + (state["time"] if state else 0)) / 1e6
 
     def state(self):
         """None while CrossPoint runs."""

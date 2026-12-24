@@ -19,7 +19,9 @@ int64_t now();             // microseconds since this boot
 void spend(int64_t us);    // time passes without letting another task run
 void sleep_for(int64_t us); // the calling task waits
 void run_for(int64_t us);  // from the command thread: let that much time pass, then stop
-void run_live(double speed); // from the command thread: follow the wall clock from now on
+// From the command thread: follow the wall clock from now on. With skip_refreshes, time jumps
+// ahead while the panel is busy, unless a button is down: that would make it a long press.
+void run_live(double speed, bool skip_refreshes);
 void wake_up();            // from the command thread, after changing something in live mode
 [[noreturn]] void deep_sleep(std::function<bool()> wakes);
 bool asleep();
@@ -33,6 +35,8 @@ struct World {
 };
 extern World world;
 void set_button(int gpio, bool pressed);
+bool any_button_down();
+bool panel_busy();
 void set_held_pins(uint64_t mask); // pins still latched from before a deep sleep
 void load_storage();
 void seed_random(uint32_t seed);
