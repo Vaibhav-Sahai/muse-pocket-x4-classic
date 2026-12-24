@@ -16,6 +16,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import zlib
 
 HERE = Path(__file__).resolve().parent
@@ -109,11 +110,14 @@ def build_in(out, sanitize):
         except (OSError, ValueError, IndexError):
             pass
         compiler = ["cc", "-std=gnu17"] if source.suffix == ".c" else ["c++", "-std=gnu++20"]
+        started = time.time_ns()
         result = subprocess.run([*compiler, *flags, "-MMD", "-c", str(source), "-o", str(target)],
                                 capture_output=True, text=True)
         if result.returncode:
             target.unlink(missing_ok=True)
             return target, result.stderr
+        # As old as what it was made from: a file saved meanwhile must count as newer.
+        os.utime(target, ns=(started, started))
         return target, ""
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
