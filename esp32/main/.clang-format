@@ -18,7 +18,7 @@ AllowShortLoopsOnASingleLine: false
 AllowShortBlocksOnASingleLine: Never
 AllowShortCaseLabelsOnASingleLine: false
 AllowShortEnumsOnASingleLine: false
-AllowShortLambdasOnASingleLine: None
+AllowShortLambdasOnASingleLine: All
 BinPackArguments: true
 BinPackParameters: BinPack
 SeparateDefinitionBlocks: Always
