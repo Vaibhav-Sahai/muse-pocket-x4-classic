@@ -79,15 +79,22 @@ uint8_t luma(uint16_t rgb) {
     return (r * 77 + g * 150 + b * 29) >> 8;
 }
 
+// The neutral icon, or your own plushie. On the Sleeping screen its eyes are closed.
 void default_character() {
     constexpr int scale = 5, x0 = (W - HAPPY_ANIM_WIDTH * scale) / 2, y0 = AVATAR_Y + 70;
+    const uint8_t *pixels = happy_anim_frames[sleeping ? 1 : 0];
     for (int y = 0; y < HAPPY_ANIM_HEIGHT; ++y) {
         for (int x = 0; x < HAPPY_ANIM_WIDTH; ++x) {
-            uint8_t c = happy_anim_frames[0][y * HAPPY_ANIM_WIDTH + x];
+            uint8_t c = pixels[y * HAPPY_ANIM_WIDTH + x];
             uint16_t be = happy_anim_palette[c];
             rect(x0 + x * scale, y0 + y * scale, scale, scale,
                  c ? luma((be >> 8) | (be << 8)) : 255);
         }
+    }
+    if (sleeping) {
+        text("Z", 350, y0 + 50, 3);
+        text("Z", 376, y0 + 10, 5);
+        text("Z", 412, y0 - 44, 7);
     }
 }
 
