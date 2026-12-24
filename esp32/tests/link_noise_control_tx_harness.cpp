@@ -139,7 +139,6 @@ static uint64_t last_busy_us;
 static void idle_wait(esp_tls_t *, uint64_t) { vTaskDelay(1); }   // traffic still recent
 static void stack_monitor_poll(void *) { ++stack_polls; }
 #define ESP_LOGD log_message
-#define KEEPALIVE_INTERVAL_MS 60000
 static bool control_tx_turn(noise_ctrl_session_generation_t session_generation = 1) {
     ClientSession &session = *noise_session;
     esp_tls_t *tls = nullptr;
@@ -250,9 +249,12 @@ static void test_control_pressure() {
     assert(control_tx.prefix_sent && crypto.seals == 1);
     // Between chunks the WS keepalive and loop delay still execute. A
     // pressure-only turn must not refresh TX activity: the keepalive is still
-    // due 60 s after the last chunk that was really sent. WS keepalives do
+    // due 20 s after the last chunk that was really sent. WS keepalives do
     // not seal.
-    now_us += 60000000 - 1;
+    now_us += 19000000;
+    assert(!control_tx_turn());
+    assert(ws_pings == 0);
+    now_us += 1000000 - 1;
     unsigned old_delays = delays;
     assert(!control_tx_turn());
     assert(ws_pings == 0 && delays == old_delays + 1 && stack_polls > 0);
@@ -465,7 +467,7 @@ static void test_heartbeat() {
     assert(control_tx.json && control_bytes.empty() && !heartbeat_sent);
     watched_json = control_tx.json;
     queue_result("queued result");
-    now_us += 60000000;
+    now_us += 20000000;
     assert(!control_tx_turn());
     assert(ws_pings == 1 && crypto.seals == 0 && last_heartbeat_us == 0);
     assert(result_queue.size() == 1 && serializations == 0);
@@ -535,7 +537,7 @@ static void test_poisoned_session() {
     // turn even with nothing queued, before a WS keepalive can hide it.
     reset_control();
     poison_noise_session();
-    now_us += 60000000;
+    now_us += 20000000;
     assert(control_tx_turn());
     assert(ws_pings == 0);
     reset_control();

@@ -78,6 +78,23 @@ class LinkTransportContractTest(unittest.TestCase):
         self.assertEqual(source.count("LED_STATE_WS_CONNECTED"), 1)
         self.assertIn("schedule_vm_auth_refresh();", ws_status)
 
+    def test_no_connecting_state_is_written_after_the_session_starts(self) -> None:
+        # The session task reports ws_connected on its own. A "still
+        # connecting" state written after the start could replace it for good.
+        source = APP_C.read_text()
+        for signature, start in (
+            ("static void on_provision(", "connect_preferred_vm_with_gate_held("),
+            ("static void set_vm_with_gate_held(", "connect_vm_target("),
+            ("static void reset_default_vm_with_gate_held(",
+             "connect_preferred_vm_with_gate_held("),
+            ("app_run(", "connect_preferred_vm_with_gate_held("),
+        ):
+            with self.subTest(signature=signature):
+                body = _function_body(source, signature)
+                after_start = body[body.index(start):]
+                for state in ("AUTH_OK", "VM_SWITCHING", "VM_OK"):
+                    self.assertNotIn(f"led_status_set_state(LED_STATE_{state})", after_start)
+
     def test_session_start_reports_local_task_failure(self) -> None:
         header = (ROOT / "main" / "noise_control.h").read_text()
         connect = _function_body(NOISE_CONTROL_CPP.read_text(), 'extern "C" bool noise_ctrl_connect(')
