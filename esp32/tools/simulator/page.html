@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>Muse Pocket simulator</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5d3cc, #3a3a3a); --dim: light-dark(#666, #aaa); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: light-dark(#efede7, #1d1d1f);
+         display: flex; flex-wrap: wrap; justify-content: center; gap: 32px; padding: 28px; }
+  /* The reader. All its sizes follow --w, the width of the glass. */
+  #desk { padding: 0 34px; }
+  #device { --w: 400px; position: relative; width: calc(var(--w) * 1.2);
+            padding: calc(var(--w) * .07) calc(var(--w) * .1) 0; border-radius: calc(var(--w) * .06);
+            background: #17171a; box-shadow: 0 14px 36px #0005; transition: transform .3s; }
+  #device.turned { transform: rotate(180deg); }
+  canvas { display: block; width: var(--w); height: calc(var(--w) * 800 / 480); background: #e4e3dd; }
+  #device button { background: #2c2c31; color: #c9c9ce; border: 1px solid #3d3d44; cursor: pointer;
+                   font: 600 11px system-ui, sans-serif; touch-action: none; user-select: none; }
+  #device button.down { background: #d0672b; color: #fff; }
+  #bottom { display: flex; gap: 2px; padding: calc(var(--w) * .06) 0 calc(var(--w) * .07); }
+  #bottom button { flex: 1; height: 34px; }
+  #bottom button:nth-child(odd) { border-radius: 14px 0 0 14px; }
+  #bottom button:nth-child(even) { border-radius: 0 14px 14px 0; }
+  #bottom button:nth-child(2) { margin-right: 14px; }
+  .side { position: absolute; width: 26px; writing-mode: vertical-rl; border-radius: 0 8px 8px 0; left: 100%; }
+  #side_left { left: auto; right: 100%; border-radius: 8px 0 0 8px; transform: rotate(180deg);
+               border-radius: 0 8px 8px 0; }
+  #side_left, #side_right { top: 18%; height: 17%; }
+  #power { top: 38%; height: 12%; }
+  #ruler { margin: 14px auto 0; width: 10px; border: 1px solid var(--dim); border-top: 0; height: 7px; }
+  #ruler + p { text-align: center; margin: 2px 0; color: var(--dim); font-size: 12px; }
+  #panel { width: 370px; }
+  h1 { font-size: 18px; margin: 0 0 2px; }
+  p { margin: 0 0 10px; } .dim { color: var(--dim); }
+  fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px 10px; }
+  legend { font-weight: 600; padding: 0 4px; }
+  label.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  label.row > span { width: 92px; flex: none; }
+  label.row > :nth-child(2):not([type=checkbox]) { flex: 1; min-width: 0; }
+  input[type=file] { width: 0; }
+  textarea, input, select, #panel button { font: inherit; }
+  textarea { display: block; margin-bottom: 6px; width: 100%; height: 58px; resize: vertical; }
+  dl { display: grid; grid-template-columns: 92px 1fr; gap: 2px 8px; margin: 0; }
+  dt { color: var(--dim); } dd { margin: 0; }
+  pre { margin: 0; max-height: 190px; overflow: auto; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+  #problem { display: none; border: 2px solid #c0392b; border-radius: 8px; padding: 8px; margin-bottom: 12px; }
+  .bad { color: light-dark(#b03020, #ff8a75); font-weight: 600; }
+</style>
+
+<div id="desk">
+  <div id="device">
+    <canvas id="glass" width="480" height="800" aria-label="The reader's screen"></canvas>
+    <div id="bottom">
+      <button id="back">Back</button><button id="confirm">Confirm</button><button
+        id="bottom_left">Left</button><button id="bottom_right">Right</button>
+    </div>
+    <button id="side_left" class="side">Side L</button>
+    <button id="side_right" class="side">Side R</button>
+    <button id="power" class="side">Power</button>
+  </div>
+  <div id="ruler"></div><p>1 cm at the reader's real scale</p>
+</div>
+
+<div id="panel">
+  <h1>Muse Pocket simulator</h1>
+  <p class="dim">Hold a button down for a long press. Keys: <b>Enter</b> Confirm, <b>Esc</b> Back,
+    <b>← →</b> bottom Left and Right, <b>P</b> Power, <b>R</b> Side Right, <b>L</b> Side Left.</p>
+  <div id="problem"><b id="problem-title"></b><pre id="problem-text"></pre></div>
+
+  <fieldset><legend>Reader</legend>
+    <dl>
+      <dt>Screen</dt><dd id="screen"></dd>
+      <dt>Panel</dt><dd id="refreshes"></dd>
+      <dt>Connection</dt><dd id="connection"></dd>
+      <dt>Running for</dt><dd id="uptime"></dd>
+      <dt>Warnings</dt><dd id="warnings"></dd>
+    </dl>
+    <p style="margin: 8px 0 0"><button data-do="restart">Restart</button>
+      <button id="save">Save picture</button></p>
+  </fieldset>
+
+  <fieldset><legend>From Muse</legend>
+    <textarea id="caption" aria-label="Caption">Reading through your notes and picking out what matters for today.</textarea>
+    <button id="send">Send caption</button>
+    <label class="row"><span>Name</span><input id="name" value="Muse" maxlength="63"></label>
+    <label class="row"><span>Character</span><input id="picture" type="file" accept="image/*"></label>
+    <label class="row"><span></span><button id="nopicture">Default character</button></label>
+    <label class="row"><span>Auto answer</span><input id="autoreply" type="checkbox">
+      <span class="dim" style="width:auto">for Status, Weather and Brief</span></label>
+  </fieldset>
+
+  <fieldset><legend>World</legend>
+    <label class="row"><span>Link</span><select id="link">
+      <option value="online">Muse connected</option><option value="offline">No Wi-Fi</option>
+      <option value="unpaired">Not paired</option></select>
+      <button data-do="phone" title="Only when not paired">Phone pairs</button></label>
+    <label class="row"><span>Battery</span><input id="battery" type="range" min="-1" max="100">
+      <output id="battery-text" style="width:52px"></output></label>
+    <label class="row"><span>CrossPoint</span><input id="verified" type="checkbox"> verified in the other slot</label>
+  </fieldset>
+
+  <fieldset><legend>This page</legend>
+    <label class="row"><span>Speed</span><select id="speed"><option value="0.25">¼ ×, to watch a refresh</option>
+      <option value="1" selected>Real time</option><option value="4">4 ×</option><option value="20">20 ×</option></select></label>
+    <label class="row"><span>Size</span><input id="size" type="range" min="150" max="480" value="400"></label>
+    <label class="row"><span>Turn over</span><input id="turned" type="checkbox"></label>
+  </fieldset>
+
+  <fieldset><legend>Log</legend><pre id="log"></pre></fieldset>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const post = (action, body) =>
+  fetch("/" + action, { method: "POST", headers: { "X-Simulator": "1" }, body }).catch(() => {});
+
+// --- buttons ---
+const keys = { Enter: "confirm", Escape: "back", ArrowLeft: "bottom_left", ArrowRight: "bottom_right",
+               p: "power", r: "side_right", l: "side_left" };
+const held = new Set();
+let order = Promise.resolve(); // presses must arrive in the order they happened
+function hold(name) {
+  if (held.has(name)) return;
+  held.add(name); $(name).classList.add("down");
+  order = order.then(() => post("hold/" + name));
+}
+function release(name) {
+  if (!held.delete(name)) return;
+  $(name).classList.remove("down");
+  order = order.then(() => post("release/" + name));
+}
+for (const button of document.querySelectorAll("#device button")) {
+  button.onpointerdown = event => { event.preventDefault(); button.setPointerCapture(event.pointerId); hold(button.id); };
+  button.onpointerup = button.onpointercancel = () => release(button.id);
+  button.oncontextmenu = event => event.preventDefault();
+  button.tabIndex = -1;
+}
+const typing = event => event.target.closest("input, textarea, select, #panel button");
+const keyName = event => keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+addEventListener("keydown", event => {
+  const name = keyName(event);
+  if (!name || event.metaKey || event.ctrlKey || event.altKey || typing(event)) return;
+  event.preventDefault();
+  if (!event.repeat) hold(name);
+});
+addEventListener("keyup", event => { const name = keyName(event); if (name) release(name); });
+addEventListener("blur", () => [...held].forEach(release));
+
+// --- controls ---
+for (const button of document.querySelectorAll("[data-do]")) button.onclick = () => post(button.dataset.do);
+$("send").onclick = () => post("caption", $("caption").value);
+$("name").onchange = () => post("name", $("name").value);
+$("link").onchange = () => post("link/" + $("link").value);
+$("battery").onchange = () => post("battery/" + $("battery").value);
+$("battery").oninput = showBattery;
+$("speed").onchange = () => post("speed/" + $("speed").value);
+$("verified").onchange = () => post("verified/" + Number($("verified").checked));
+$("autoreply").onchange = () => post("autoreply/" + Number($("autoreply").checked));
+$("nopicture").onclick = () => { $("picture").value = ""; post("picture"); };
+$("turned").onchange = () => $("device").classList.toggle("turned", $("turned").checked);
+$("size").value = localStorage.size || 400;
+$("size").oninput = resize;
+function resize() {
+  const width = Number($("size").value);
+  localStorage.size = width;
+  $("device").style.setProperty("--w", width + "px");
+  $("ruler").style.width = width / (480 / 219 * 2.54) + "px"; // the glass has 219 pixels per inch
+}
+resize();
+function showBattery() { $("battery-text").value = $("battery").value < 0 ? "no gauge" : $("battery").value + "%"; }
+$("picture").onchange = async () => {
+  const file = $("picture").files[0];
+  if (!file) return;
+  const image = await createImageBitmap(file), side = Math.min(image.width, image.height);
+  const small = new OffscreenCanvas(480, 480).getContext("2d");
+  small.fillStyle = "#fff"; small.fillRect(0, 0, 480, 480);
+  small.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 480, 480);
+  const rgba = small.getImageData(0, 0, 480, 480).data, out = new DataView(new ArrayBuffer(480 * 480 * 2));
+  for (let i = 0; i < 480 * 480; i++)
+    out.setUint16(i * 2, (rgba[i * 4] >> 3) << 11 | (rgba[i * 4 + 1] >> 2) << 5 | rgba[i * 4 + 2] >> 3);
+  post("picture", out.buffer);
+};
+$("save").onclick = () => {
+  const link = document.createElement("a");
+  link.download = "muse-pocket.png"; link.href = $("glass").toDataURL(); link.click();
+};
+
+// --- the glass ---
+const context = $("glass").getContext("2d"), image = context.createImageData(480, 800);
+const INK = [38, 38, 40], PAPER = [228, 227, 221];
+async function drawGlass() {
+  const response = await fetch("/glass");
+  if (!response.ok) return;
+  const levels = new Uint8Array(await response.arrayBuffer());
+  if (levels.length !== 480 * 800) return;
+  for (let i = 0, at = 0; i < levels.length; i++, at += 4) {
+    for (let c = 0; c < 3; c++) image.data[at + c] = INK[c] + (PAPER[c] - INK[c]) * levels[i] / 255;
+    image.data[at + 3] = 255;
+  }
+  context.putImageData(image, 0, 0);
+}
+
+// --- following the reader ---
+let logEnd = 0, drawn = "", settled = false;
+async function follow() {
+  let wait = 60;
+  try {
+    const now = await (await fetch("/update?" + logEnd)).json(), state = now.state;
+    if (now.log.length) {
+      const log = $("log"), atEnd = log.scrollTop + log.clientHeight > log.scrollHeight - 8;
+      log.append(now.log.join("\n") + "\n");
+      if (atEnd) log.scrollTop = log.scrollHeight;
+    }
+    logEnd = now.log_end;
+    const seen = state ? [now.boots, state.full_refreshes, state.fast_refreshes].join() : "";
+    if (state && (seen !== drawn || !settled)) {
+      settled = !state.refreshing && seen === drawn; // one more look after it stops
+      drawn = seen;
+      await drawGlass();
+      wait = 15;
+    }
+    const time = state && state.time / 1e6;
+    $("screen").textContent = now.crosspoint ? "CrossPoint is running. Restart to come back."
+      : !state ? "stopped" : state.asleep ? "asleep, press Power" : state.screen;
+    $("refreshes").textContent = now.panel.toUpperCase() + (state ? `, ${state.full_refreshes} full and ${state.fast_refreshes} fast refreshes`
+      + (state.refreshing ? " (refreshing)" : "") : "");
+    $("connection").textContent = state ? state.connection : "";
+    $("uptime").textContent = state ? `${Math.floor(time / 60)} min ${Math.floor(time % 60)} s, boot ${now.boots}` : "";
+    $("warnings").textContent = now.warnings ? now.warnings + ", see the log" : "none";
+    $("warnings").className = now.warnings ? "bad" : "";
+    $("problem").style.display = now.problem ? "block" : "none";
+    $("problem-title").textContent = now.problem.startsWith("the simulated") ? "The firmware crashed" : "The change does not build";
+    if ($("problem-text").textContent !== now.problem) $("problem-text").textContent = now.problem;
+    for (const name of ["link", "battery"])
+      if (document.activeElement !== $(name)) $(name).value = now.world[name];
+    for (const name of ["verified", "autoreply"]) $(name).checked = now.world[name] === "1";
+    showBattery();
+    document.title = "Muse Pocket simulator";
+  } catch {
+    document.title = "Simulator stopped";
+    $("screen").textContent = "run.py is not running";
+    wait = 1000;
+  }
+  setTimeout(follow, wait);
+}
+follow();
+</script>
+</html>

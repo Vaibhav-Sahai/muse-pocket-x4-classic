@@ -23,6 +23,8 @@ jobs:
           python3 tools/check_public_tree.py
       - name: Focused tests
         run: python3 -m unittest discover -s esp32/tools/pocket -p 'test_*.py' -v
+      - name: Simulator tests
+        run: python3 -m unittest discover -s esp32/tools/simulator -p 'test_*.py' -v
       - name: Build X4 Classic without credentials
         shell: bash
         run: |

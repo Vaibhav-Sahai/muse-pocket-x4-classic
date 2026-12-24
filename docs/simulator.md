@@ -1,0 +1,87 @@
+# Simulator
+
+Runs Muse Pocket on your computer, on a pretend X4 Classic. Use it to try a screen
+or button change in seconds. It needs Python 3.9 and a C++ compiler (on a Mac,
+`xcode-select --install`). It does not need ESP-IDF, a reader or a token.
+
+```sh
+esp32/tools/simulator/run.py
+```
+
+This opens a page with the reader on it. Press its buttons with the mouse or keyboard,
+send captions and a character, change the battery, or drop the connection.
+**Save a source file and the reader rebuilds and restarts by itself.** Compiler errors
+show in the page.
+
+To save a picture of every screen, for example before and after a redesign:
+
+```sh
+esp32/tools/simulator/run.py screens esp32/tools/simulator/build/before
+```
+
+Add `--ghosting` at the end to keep the leftover ink in the pictures.
+
+Readers come with one of three panels, and the simulator uses `ssd1677` unless told
+otherwise. Yours is named in the reader's boot log, after `controller`. To use another,
+put `--panel uc8179` or `--panel uc8279` straight after `run.py`.
+
+## What is real and what is not
+
+| Part | In the simulator |
+| --- | --- |
+| Everything in `esp32/main/pocket` except the token slot, the font, the Side Left button, the neutral icon | The real code, unchanged |
+| Panel drivers | The real code, unchanged. The simulated panel receives their commands |
+| Panel | Keeps ink between refreshes, ghosts, flashes, and keeps its picture without power |
+| Buttons, battery gauge, saved settings, sleep, wake, restart | Simulated at the pin or ESP-IDF call |
+| CrossPoint | Only whether it is there. Returning to it stops the simulator |
+| Wi-Fi, Bluetooth, pairing, Muse | Stand-ins. They set the states the screen code sees, with guessed delays |
+| Rest of `esp32/main` | Not run |
+
+It also warns, in the log, about a panel command it does not know, sleep without the pins
+latched, and a button without its pull-up.
+
+**These are estimates, not measurements:**
+
+- How strong ghosting is, how grey it looks and how a refresh flashes.
+- Refresh times. The SSD1677 ones come from comments in its driver; the others are guesses.
+- How long starting, Wi-Fi and Muse take.
+
+**These are not simulated:** processor speed, two cores running at once, memory and
+stack limits, power use. Code can work here and still be too slow or too big for the reader.
+
+The button positions in the page are a sketch, not a measured drawing. Nothing here has
+been compared with a physical reader yet, so check a change on one before relying on it.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s esp32/tools/simulator -p 'test_*.py'
+```
+
+Put `SANITIZE=1` in front to also look for memory errors. To script the reader yourself:
+
+```python
+from reader import Reader # from esp32/tools/simulator
+
+with Reader() as reader:
+    reader.run(20)            # simulated seconds; takes a moment
+    reader.press("confirm")
+    print(reader.state()["screen"])
+    reader.screenshot("apps.png")
+```
+
+## Files
+
+| File | Job |
+| --- | --- |
+| `run.py`, `page.html` | The live page and `screens` |
+| `reader.py` | Builds the program, and is the reader you press from Python |
+| `panel.cpp`, `.h` | The three panel controllers and the ink. **Timing and ghosting numbers are here** |
+| `devices.cpp` | Pins, buttons, battery gauge, saved settings, sleep, restart |
+| `kernel.cpp` | FreeRTOS tasks and simulated time |
+| `recovery.c` | Runs the real recovery check against a pretend CrossPoint |
+| `main.cpp` | Stands in for the SDK, and takes commands from `reader.py` |
+| `fake_idf.h`, `simulator.h` | The ESP-IDF names the firmware uses, and what the files above share |
+
+A change that calls something new from ESP-IDF will not compile here until that call is
+added to `fake_idf.h`. A new source file goes in the `FIRMWARE` list in `reader.py`.

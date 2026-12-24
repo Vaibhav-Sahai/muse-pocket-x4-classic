@@ -36,7 +36,8 @@ entirely by its seven buttons. Never install this image on another reader.
 2. [Install, pair and recover](docs/install.md). Keep CrossPoint in the other
    firmware slot so you can return to it.
 3. [Use the display and commands](docs/usage.md).
-4. [Find your way around the code](docs/code-map.md) if you want to change it.
+4. [Find your way around the code](docs/code-map.md) if you want to change it, and
+   [try the change on your computer](docs/simulator.md) first.
 
 Every user supplies their own SDK token. No account, Muse name, Wi-Fi network or
 computer address is built into this project. **A packaged firmware file contains
