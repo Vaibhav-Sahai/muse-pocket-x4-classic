@@ -17,7 +17,7 @@
 
 #include "sdkconfig.h"
 #include "app.h"
-#include "pocket.h"
+#include "pocket/pocket.h"
 #include "esp_log.h"
 
 void app_main(void) {

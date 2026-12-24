@@ -1,7 +1,7 @@
-# Formatting for the Pocket's own files (esp32/main/pocket*, except the
+# Formatting for the Pocket's own files (esp32/main/pocket/, except the
 # generated pocket_app_art.h). The SDK files keep the formatting they came with.
 #
-#   clang-format -i esp32/main/pocket_status.cpp
+#   clang-format -i esp32/main/pocket/pocket_status.cpp
 #
 # The idea: one statement per line, and every if/for/while body in braces.
 BasedOnStyle: LLVM

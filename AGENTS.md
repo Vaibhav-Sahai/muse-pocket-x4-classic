@@ -18,15 +18,15 @@ Read [README.md](README.md), then the guide relevant to the task:
 
 | Path | Purpose |
 | --- | --- |
-| `esp32/main/pocket_status.cpp` | UI state, saved settings, start-up and the API other files call |
-| `esp32/main/pocket_ui.h` | Internal header shared by the UI files: constants, state, lock helpers |
-| `esp32/main/pocket_buttons.cpp` | Button reading and what each press does on each screen |
-| `esp32/main/pocket_actions.cpp` | Toasts, quotes, caption history, settings rows, opening apps |
-| `esp32/main/pocket_screens.cpp` | What each screen shows |
-| `esp32/main/pocket_draw.cpp` | Text, caption wrapping, graphics and footer drawing |
-| `esp32/main/pocket_render.cpp` | Panel refresh task and sleep |
-| `esp32/main/pocket_recovery.c` | Check and boot the preserved CrossPoint image |
-| `esp32/main/pocket_token.c` | Reserved token field patched only in private output |
+| `esp32/main/pocket/pocket_status.cpp` | UI state, saved settings, start-up and the API other files call |
+| `esp32/main/pocket/pocket_ui.h` | Internal header shared by the UI files: constants, state, lock helpers |
+| `esp32/main/pocket/pocket_buttons.cpp` | Button reading and what each press does on each screen |
+| `esp32/main/pocket/pocket_actions.cpp` | Toasts, quotes, caption history, settings rows, opening apps |
+| `esp32/main/pocket/pocket_screens.cpp` | What each screen shows |
+| `esp32/main/pocket/pocket_draw.cpp` | Text, caption wrapping, graphics and footer drawing |
+| `esp32/main/pocket/pocket_render.cpp` | Panel refresh task and sleep |
+| `esp32/main/pocket/pocket_recovery.c` | Check and boot the preserved CrossPoint image |
+| `esp32/main/pocket/pocket_token.c` | Reserved token field patched only in private output |
 | `esp32/main/app.c` | Startup, boot confirmation and custom command handlers |
 | `esp32/main/noise_control.cpp` | Paired Muse protocol, command registration, identity and setup request |
 | `esp32/main/image_fetch.c` | Image download and staged completion |

@@ -50,7 +50,7 @@
 #include "noise_control.h"
 #include "image_fetch.h"
 #include "led_status.h"
-#include "pocket.h"
+#include "pocket/pocket.h"
 #include "button.h"
 #include "ota.h"
 #include "link_pairing.h"

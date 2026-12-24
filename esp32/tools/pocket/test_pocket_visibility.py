@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-MAIN = Path(__file__).resolve().parents[2] / "main"
+POCKET = Path(__file__).resolve().parents[2] / "main" / "pocket"
 
 HARNESS = r"""
 #include <assert.h>
@@ -152,7 +152,7 @@ class PocketVisibilityLogicTest(unittest.TestCase):
             src.write_text(HARNESS)
             subprocess.run(
                 ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                 f"-I{MAIN}", str(src), "-o", str(exe)],
+                 f"-I{POCKET}", str(src), "-o", str(exe)],
                 check=True, capture_output=True, text=True,
             )
             result = subprocess.run(

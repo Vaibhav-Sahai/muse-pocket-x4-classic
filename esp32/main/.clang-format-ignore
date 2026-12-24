@@ -1,5 +1,3 @@
-# Only the Pocket's own files are formatted. Everything else in this folder
-# is SDK code and keeps the formatting it came with.
+# This folder is SDK code and keeps the formatting it came with. The Pocket's
+# own files are in pocket/, which has its own .clang-format.
 *
-!pocket*
-pocket_app_art.h
