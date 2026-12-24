@@ -24,10 +24,6 @@
 #define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include "psa/crypto.h"
 #define CONFIG_HOMEHUB_PAIRING_AUTH_EPOCH 1
-#if TEST_PAIRING_EFUSE_AUTH
-#define CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH 1
-#define CONFIG_HOMEHUB_PAIRING_ECDSA_EFUSE_BLOCK 6
-#endif
 int test_fuse_state, test_efuse_reads;
 int64_t test_now = 1;
 static int test_fail_import, test_fail_sign, test_nondeterministic;
@@ -393,29 +389,12 @@ int main(void) {
     accept(true);
     test_now += PAIRING_CLIENT_FINISHED_TIMEOUT_US+1;
     assert(!link_pairing_handle_client_finished() && s_state==PAIRING_IDLE);
-#if TEST_PAIRING_EFUSE_AUTH
-    reboot(1);
-    reject_auth_selection(false);
-    accept(false); assert(test_imports==1 && test_signs==2); finished_confirm_and_replay();
-    for(int mode=0;mode<3;mode++) {
-        reboot(1); test_fail_import=mode==0;test_fail_sign=mode==1;test_nondeterministic=mode==2;
-        reject(hello(5, PAIRING_AUTH),"error_pairing_unavailable");
-        assert(s_signer==PAIRING_SIGNER_EFUSE && PAIRING_VERSION==5 && s_state==PAIRING_IDLE);
-        reject(hello(5, PAIRING_COMMUNITY_AUTH),"error_pairing_invalid_hello");
-    }
-    reboot(2); check_device_info(false, 0);
-    reject(hello(5, PAIRING_AUTH),"error_pairing_unavailable");
-    reject(hello(5, PAIRING_COMMUNITY_AUTH),"error_pairing_invalid_hello");
-    assert(test_imports==0 && test_signs==0);
-#else
     reboot(1); // Attestation-off build must not read/use even a populated key.
     accept(true); assert(test_efuse_reads==0 && test_imports==0 && test_signs==0);
-#endif
     reboot(0);
     stale_confirmation_work_cannot_affect_replacement();
     provisioning_and_scan_work_cannot_cross_sessions();
     pairing_confirmed_carries_sdk_token();
-    printf("PASS actual pairing: eFuse=%d, explicit auth/policy agreement, encrypted finished/confirmation/replay/timeouts\n",
-           TEST_PAIRING_EFUSE_AUTH);
+    printf("PASS actual pairing: community auth, explicit auth/policy agreement, encrypted finished/confirmation/replay/timeouts\n");
     return 0;
 }

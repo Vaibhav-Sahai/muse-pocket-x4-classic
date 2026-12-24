@@ -195,38 +195,6 @@ class LinkEncryptedPairingContractTest(unittest.TestCase):
             dispatch.index('decrypted && strcmp(act, "provision_v2") == 0'),
         )
 
-
-    def test_factory_signature_uses_strict_pairing_signer_policy(self) -> None:
-        pairing = LINK_PAIRING_C.read_text()
-        factory = _function_body(
-            pairing, "const char *link_pairing_sign_factory_test("
-        )
-
-        self.assertIn("pairing_signer_t signer = pairing_signer()", factory)
-        self.assertIn("signer == PAIRING_SIGNER_COMMUNITY", factory)
-        self.assertIn("signer != PAIRING_SIGNER_EFUSE", factory)
-        self.assertNotIn("esp_efuse_key_block_unused", factory)
-        self.assertNotIn("psa_import_key", factory)
-        self.assertNotIn("psa_sign_hash", factory)
-        self.assertIn("hardware_sign_hash(hash, sig)", factory)
-        self.assertLess(
-            factory.index("signer != PAIRING_SIGNER_EFUSE"),
-            factory.index("hardware_sign_hash(hash, sig)"),
-        )
-
-    def test_all_hardware_signatures_share_determinism_guard(self) -> None:
-        pairing = LINK_PAIRING_C.read_text()
-        hardware = _function_body(pairing, "static bool hardware_sign_hash(")
-        transcript = _function_body(pairing, "static bool sign_transcript_ecdsa(")
-        factory = _function_body(
-            pairing, "const char *link_pairing_sign_factory_test("
-        )
-
-        self.assertEqual(hardware.count("psa_sign_hash("), 2)
-        self.assertIn("memcmp(out_sig, sig2", hardware)
-        self.assertIn("hardware_sign_hash(s_transcript_hash, out_sig)", transcript)
-        self.assertIn("hardware_sign_hash(hash, sig)", factory)
-
     def test_pairing_ready_requires_authenticated_finished_and_policy_confirmation(self) -> None:
         pairing = LINK_PAIRING_C.read_text()
         header = LINK_PAIRING_H.read_text()

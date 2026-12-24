@@ -19,13 +19,8 @@ CONFIG_ESP32C5_REV_MAX_FULL=199
 # C5 max CPU is 240 MHz.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# Public builds use the ESP32-C5 DevKitC-1 addressable status LED on GPIO27.
-CONFIG_HOMEHUB_LED_BACKEND_DEVKIT_GPIO27=y
 # The DevKitC-1 BOOT button is the active-low setup/reset input on GPIO28.
 CONFIG_HOMEHUB_BUTTON_GPIO=28
-
-# Public builds do not accept OTA updates unless explicitly enabled.
-CONFIG_HOMEHUB_OTA_ENABLED=n
 
 # Private support reports are submitted as attachments through the existing
 # authenticated support path and never exposed in user-visible chat.
@@ -136,9 +131,6 @@ CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
 CONFIG_ESP_TLS_USING_MBEDTLS=y
 
 # Community v5 pairing uses ephemeral ECDH without a manufacturer credential.
-# Release overlays opt into deterministic eFuse ECDSA for official v5 pairing.
-# The production fleet scalar is shared, so deterministic signing is mandatory.
-CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH=n
 CONFIG_MBEDTLS_HARDWARE_ECDSA_SIGN=y
 CONFIG_MBEDTLS_ECDSA_DETERMINISTIC=y
 

@@ -29,25 +29,8 @@ static const char *NS = "homehub";
 static const char *SETUP_COMPLETE_KEY = "setup_complete";
 
 static bool nvs_encryption_possible(void) {
-#ifndef CONFIG_NVS_ENCRYPTION
     ESP_LOGI(TAG, "NVS encryption not compiled in");
     return false;
-#else
-    esp_efuse_block_t hmac_blk =
-        (esp_efuse_block_t)(EFUSE_BLK_KEY0 + CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID);
-    if (esp_efuse_get_key_purpose(hmac_blk) == ESP_EFUSE_KEY_PURPOSE_HMAC_UP) {
-        ESP_LOGI(TAG, "HMAC key present in eFuse block %d", CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID);
-        return true;
-    }
-    ESP_LOGI(TAG, "no HMAC key in eFuse block %d", CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID);
-    if (esp_efuse_read_field_bit(ESP_EFUSE_WR_DIS_RD_DIS)) {
-        ESP_LOGE(TAG, "NVS encryption is configured but the eFuse state cannot "
-                 "support it; refusing to fall back to plaintext");
-        abort();
-    }
-    ESP_LOGI(TAG, "eFuse read-protection available; HMAC key will be generated");
-    return true;
-#endif
 }
 
 void config_store_init(void) {

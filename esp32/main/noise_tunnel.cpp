@@ -63,13 +63,6 @@ extern "C" bool noise_tx_has_dma_headroom(size_t *dma_free) {
     return available >= NOISE_TX_DMA_RESERVE_BYTES;
 }
 
-#if CONFIG_MUSE_ENABLED
-extern "C" bool noise_tx_has_dma_headroom_reclaiming(size_t reclaimable) {
-    return heap_caps_get_free_size(MALLOC_CAP_DMA) + reclaimable
-        >= NOISE_TX_DMA_RESERVE_BYTES;
-}
-#endif
-
 extern "C" bool noise_tx_has_contiguous_dma_headroom(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_DMA)
         >= NOISE_TX_DMA_CONTIGUOUS_BYTES;
@@ -103,11 +96,7 @@ extern "C" bool noise_tx_has_contiguous_dma_headroom(void) {
 #define TUN_KEEPALIVE_INTERVAL_US (20 * 1000 * 1000)  // ping after 20s idle
 #define TUN_KEEPALIVE_TIMEOUT_US  (65 * 1000 * 1000)  // dead after ~3 missed
 
-#if CONFIG_SPIRAM
 #define TX_POOL_SIZE 8
-#else
-#define TX_POOL_SIZE 4
-#endif
 
 struct tx_slot {
     uint8_t *buf;   // TUN_MAX_MSG_BYTES, PSRAM-preferred

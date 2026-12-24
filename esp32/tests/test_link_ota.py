@@ -59,23 +59,15 @@ class LinkOtaTest(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
         return ran.stdout
 
-    def test_ota_disabled_and_enabled(self) -> None:
-        for enabled, dev in ((False, True), (True, True), (True, False)):
-            with self.subTest(enabled=enabled, dev=dev), tempfile.TemporaryDirectory() as name:
-                tmp = Path(name)
-                (tmp / "sdkconfig.h").write_text(
-                    ("#define CONFIG_HOMEHUB_OTA_ENABLED 1\n" if enabled else "")
-                    + f"#define CONFIG_HOMEHUB_DEV_BUILD {int(dev)}\n"
-                )
-                # Type-check log arguments without printing or making them unused.
-                (tmp / "esp_log.h").write_text(
-                    "#include <stdio.h>\n"
-                    "#define ESP_LOGI(tag, ...) ((void)(tag), (void)sizeof(printf(__VA_ARGS__)))\n"
-                    "#define ESP_LOGW ESP_LOGI\n#define ESP_LOGE ESP_LOGI\n"
-                )
-                self.compile_and_run(
-                    [ROOT / "main/ota.c", ROOT / "tests/link_ota_harness.c"], tmp,
-                )
+    def test_ota_is_disabled(self) -> None:
+        # No network, task or flash fakes are linked: an OTA attempt that did
+        # anything but report "skipped" would fail to link.
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            (tmp / "sdkconfig.h").write_text("")
+            self.compile_and_run(
+                [ROOT / "main/ota.c", ROOT / "tests/link_ota_harness.c"], tmp,
+            )
 
     def test_disabled_ota_does_not_interrupt_setup(self) -> None:
         # Exercise the actual entry-point functions with fake connectivity/UI,
@@ -171,6 +163,8 @@ static char s_wifi_ssid[33] = "test-wifi", s_register_req_id[40];
 static const char *s_node_id = "test-node", *s_display_name = "Test device";
 static void copy_wifi_ssid(char *out, size_t size) { snprintf(out, size, "%s", s_wifi_ssid); }
 static void make_uuid(char *out, size_t size) { snprintf(out, size, "test-request"); }
+static bool led_status_display_info(int *width, int *height) { *width = 480; *height = 480; return true; }
+static int led_status_display_bits(void) { return 1; }
 ''' + functions + '''
 int main(void) {
     for (int on = 0; on <= 1; on++) {

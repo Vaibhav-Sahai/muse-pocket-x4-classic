@@ -116,37 +116,10 @@ static void schedule_reconnect(void) {
     }
 }
 
-#if CONFIG_MUSE_ENABLED
-// A saved channel only says where the last AP was: on a mesh, the node found
-// there can be a room too far, and a join to it limps along at -80 dBm. The
-// fast scan skips APs weaker than this and goes on to the other channels.
-#define FAST_SCAN_MIN_RSSI (-75)
-
-// With no AP above the floor, take the strongest there is.
-static bool drop_rssi_floor(uint8_t reason) {
-    if (reason != WIFI_REASON_NO_AP_FOUND
-        && reason != WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD) {
-        return false;
-    }
-    wifi_config_t wc;
-    if (esp_wifi_get_config(WIFI_IF_STA, &wc) != ESP_OK
-        || wc.sta.threshold.rssi != FAST_SCAN_MIN_RSSI) {
-        return false;
-    }
-    wc.sta.threshold.rssi = 0;
-    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    if (esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK) return false;
-    ESP_LOGI(TAG, "no AP above %d dBm; joining the strongest",
-             FAST_SCAN_MIN_RSSI);
-    return true;
-}
-#else
 static bool drop_rssi_floor(uint8_t reason) {
     (void)reason;
     return false;
 }
-#endif
 
 static void event_handler(void *arg, esp_event_base_t base,
                           int32_t id, void *data) {
@@ -220,9 +193,6 @@ void wifi_mgr_init(void) {
     };
     ESP_ERROR_CHECK(esp_wifi_set_country(&country));
     ESP_ERROR_CHECK(esp_wifi_start());
-#if SOC_WIFI_SUPPORT_5G
-    ESP_ERROR_CHECK(esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO));
-#endif
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     s_inited = true;
 
@@ -271,12 +241,6 @@ bool wifi_mgr_connect(const char *ssid, const char *password, int timeout_ms) {
     }
     wc.sta.threshold.authmode = WIFI_AUTH_OPEN;
     wc.sta.pmf_cfg.capable = true;
-#if CONFIG_MUSE_ENABLED
-    // Beacons between wakes in max modem sleep (Muse asleep on battery):
-    // about 1 s at the usual 102.4 ms interval, a third of the wakes of the
-    // default 3. Min modem sleep (awake between turns) wakes every DTIM.
-    wc.sta.listen_interval = 10;
-#endif
 
     // If we have a cached BSSID for this SSID from a recent scan, target it
     // directly with WIFI_FAST_SCAN. This skips the ~10s all-channel re-scan
@@ -302,9 +266,6 @@ bool wifi_mgr_connect(const char *ssid, const char *password, int timeout_ms) {
                              && strcmp(s_channel_hint.ssid, ssid) == 0;
     if (have_channel_hint) {
         wc.sta.channel = s_channel_hint.channel;
-#if CONFIG_MUSE_ENABLED
-        wc.sta.threshold.rssi = FAST_SCAN_MIN_RSSI;
-#endif
         ESP_LOGI(TAG, "starting fast scan on saved channel %u",
                  wc.sta.channel);
     }

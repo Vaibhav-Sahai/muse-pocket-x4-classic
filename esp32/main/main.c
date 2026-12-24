@@ -17,19 +17,12 @@
 
 #include "sdkconfig.h"
 #include "app.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
-#endif
 #include "esp_log.h"
 #include "diagnostic_log.h"
-#if CONFIG_MUSE_ENABLED
-#include "muse_glue.h"
-#endif
 
 void app_main(void) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     pocket_boot_guard();
-#endif
 #if CONFIG_HOMEHUB_SUPPORT_BUG_REPORT
     if (!diagnostic_log_init()) {
         ESP_LOGW("link.main",
@@ -37,8 +30,5 @@ void app_main(void) {
     }
 #endif
     ESP_LOGI("link.main", CONFIG_GADGET_PRODUCT_NAME " starting");
-#if CONFIG_MUSE_ENABLED
-    muse_glue_start();
-#endif
     app_run();
 }

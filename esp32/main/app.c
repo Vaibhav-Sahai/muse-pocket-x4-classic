@@ -31,9 +31,6 @@
 #include "cJSON.h"
 
 #include "esp_heap_caps.h"
-#if CONFIG_MUSE_WATCHER_CAMERA
-#include "freertos/idf_additions.h"
-#endif
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_attr.h"
@@ -56,9 +53,7 @@
 #include "image_fetch.h"
 #include "noise_tunnel.h"
 #include "led_status.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
-#endif
 #include "button.h"
 #include "tunnel_netif.h"
 #include "net_discovery.h"
@@ -66,22 +61,7 @@
 #include "link_pairing.h"
 #include "bug_report.h"
 #include "diagnostic_log.h"
-#if CONFIG_HOMEHUB_VOICE
-#include "voice.h"
-#endif
-#if CONFIG_HOMEHUB_SENSECAP_SENSORS
-#include "sensecap_sensors.h"
-#endif
-#if CONFIG_MUSE_WATCHER_CAMERA
-#include "boards/watcher_camera.h"
-#endif
-#if CONFIG_MUSE_ENABLED
-#include "muse_glue.h"
-// Muse joins Wi-Fi from its own settings, before or without pairing.
-#define WIFI_WITHOUT_PAIRING 1
-#else
 #define WIFI_WITHOUT_PAIRING 0
-#endif
 
 static const char *TAG = "link.app";
 static const char *HEARTBEAT_TAG = "link.heartbeat";
@@ -142,11 +122,6 @@ static bool s_ota_pending_verify = false;
 static uint32_t s_confirm_generation = 0;
 static uint32_t s_confirm_session_generation = 0;
 static TaskHandle_t s_confirm_timeout_task = NULL;
-#if CONFIG_MUSE_ENABLED
-static volatile bool s_muse_napping = false;   // app_wifi_nap(), or no network nearby, until the next join
-static volatile bool s_muse_resume_vm = false;  // napped with a VM session: resume it
-static SemaphoreHandle_t s_muse_joined = NULL;
-#endif
 
 enum scan_refresh_flag {
     SCAN_REFRESH_RUNNING = 1u << 0,
@@ -583,9 +558,6 @@ static void setup_disconnect_to_clean(void) {
     disconnect_vm_transports();
     vm_api_set_base_url(NULL);
     noise_ctrl_set_host(NULL);
-#if CONFIG_MUSE_ENABLED
-    s_muse_resume_vm = false;
-#endif
     wifi_mgr_disconnect();
     ui_set_vm(NULL);
     ui_set_wifi(NULL);
@@ -651,12 +623,7 @@ static void shutdown_ble_task(void *arg) {
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(1000));
     ui_set_ble("off");
-#if CONFIG_MUSE_ENABLED
-    // Muse's phone-setup service shares the server: stop setup advertising only.
-    ble_server_stop_advertising(false);
-#else
     ble_server_full_shutdown();
-#endif
     stack_monitor_record(NULL);
     vTaskDelete(NULL);
 }
@@ -678,11 +645,7 @@ static bool complete_setup_and_stop_ble(const char *reason, uint32_t session_gen
         ESP_LOGW(TAG, "failed to start BLE stop task");
         vTaskDelay(pdMS_TO_TICKS(1000));
         ui_set_ble("off");
-#if CONFIG_MUSE_ENABLED
-        ble_server_stop_advertising(false);
-#else
         ble_server_full_shutdown();
-#endif
     }
     return true;
 }
@@ -693,12 +656,6 @@ static void restart_task(void *arg) {
     stack_monitor_record(NULL);
     esp_restart();
 }
-
-// On boards with the full UI, display and audio leave too little internal RAM
-// to hold BLE, Wi-Fi and a TLS handshake at once (the S3's esp-aes DMA buffers fail even
-// with PSRAM). Pairing ends once the credentials are saved, and the device
-// restarts to reach its VM with the BLE stack never started.
-#define PAIR_THEN_RESTART CONFIG_MUSE_ENABLED
 
 static char *load_token_unlocked(const char *key) {
     char *buf = calloc(1, TOKEN_BUF_BYTES);
@@ -1207,13 +1164,11 @@ static void on_provision(const char *ssid, const char *password,
     }
 
     if (!require_provisioning_pairing_session(session_generation)) goto done;
-#if !PAIR_THEN_RESTART
     setup_stage_set("vm");
     if (!connect_preferred_vm_with_gate_held(session_generation)) {
         setup_fail_for_session("vm", "auth_failed", session_generation);
         goto done;
     }
-#endif
 
     if (!require_provisioning_pairing_session(session_generation)) goto done;
     setup_stage_set("done");
@@ -1225,13 +1180,6 @@ static void on_provision(const char *ssid, const char *password,
         setup_fail_for_session("storage", "error_storage", session_generation);
         goto done;
     }
-#if PAIR_THEN_RESTART
-    ESP_LOGI(TAG, "paired; restarting to connect without BLE");
-    vTaskDelay(pdMS_TO_TICKS(2000));  // let auth_ok reach the phone
-    if (xTaskCreate(restart_task, "restart", 2048, NULL, 3, NULL) != pdPASS) {
-        esp_restart();
-    }
-#endif
 
 done:
     operation_gate_give();
@@ -1519,7 +1467,6 @@ static void discover_task(void *arg) {
 }
 #endif
 
-#if CONFIG_HOMEHUB_DISPLAY_COMMANDS
 // ---- Image download ----------------------------------------------------------
 
 typedef struct {
@@ -1547,37 +1494,6 @@ static void draw_url_done(const image_fetch_result_t *r, void *user) {
     noise_ctrl_send_command_result(ctx->session_generation, ctx->request_id, result);
     free(ctx);
 }
-#endif
-
-#if CONFIG_MUSE_WATCHER_CAMERA
-typedef struct {
-    noise_ctrl_session_generation_t session_generation;
-    char request_id[64];
-} watcher_camera_task_args_t;
-
-static void watcher_camera_capture_task(void *arg) {
-    watcher_camera_task_args_t *args = arg;
-    char *image = NULL;
-    const char *error = NULL;
-    cJSON *result = cJSON_CreateObject();
-    bool ok = watcher_camera_capture(&image, &error);
-    cJSON_AddBoolToObject(result, "ok", ok);
-    if (ok) {
-        cJSON *payload = cJSON_AddObjectToObject(result, "payload");
-        cJSON_AddStringToObject(payload, "format", "jpeg-base64");
-        cJSON_AddStringToObject(payload, "data_base64", image);
-    } else {
-        cJSON *failure = cJSON_AddObjectToObject(result, "error");
-        cJSON_AddStringToObject(failure, "code", "camera_capture_failed");
-        cJSON_AddStringToObject(failure, "message", error ? error : "camera capture failed");
-    }
-    free(image);
-    noise_ctrl_send_command_result(args->session_generation, args->request_id, result);
-    free(args);
-    stack_monitor_record(NULL);
-    vTaskDeleteWithCaps(NULL);
-}
-#endif
 
 // ---- WebSocket command callbacks -------------------------------------------
 
@@ -1833,7 +1749,6 @@ static cJSON *bug_report_command(
 static cJSON *on_ws_command(
     const char *command, cJSON *params, const char *request_id,
     noise_ctrl_session_generation_t session_generation) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     if (strcmp(command, "pocket.set_status") == 0) {
         cJSON* text = cJSON_GetObjectItem(params, "text");
         if (!cJSON_IsString(text) || !text->valuestring || strlen(text->valuestring)>240)
@@ -1843,7 +1758,6 @@ static cJSON *on_ws_command(
         cJSON_AddBoolToObject(result,"ok",true);
         return result;
     }
-#endif
     if (strcmp(command, "device.list_vms") == 0) {
         return list_vms_command();
     }
@@ -1852,7 +1766,6 @@ static cJSON *on_ws_command(
         if (!url) return command_error("missing_param", "url is required");
         return queue_ws_control(WS_CONTROL_SET_VM, url);
     }
-#if CONFIG_HOMEHUB_DISPLAY_COMMANDS
     if (strcmp(command, "display.draw_url") == 0) {
         cJSON *url = cJSON_GetObjectItem(params, "url");
         cJSON *row = cJSON_GetObjectItem(params, "row");
@@ -1879,33 +1792,6 @@ static cJSON *on_ws_command(
         cJSON_AddBoolToObject(result, "ok", true);
         return result;
     }
-#endif
-#if CONFIG_MUSE_WATCHER_CAMERA
-    if (strcmp(command, "camera.capture") == 0) {
-        watcher_camera_task_args_t *args = calloc(1, sizeof(*args));
-        if (!args) return command_error("out_of_memory", "failed to allocate camera request");
-        args->session_generation = session_generation;
-        strncpy(args->request_id, request_id, sizeof(args->request_id) - 1);
-        if (xTaskCreateWithCaps(watcher_camera_capture_task, "camera_capture", 8192,
-                                args, 4, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
-            free(args);
-            return command_error("out_of_memory", "failed to start camera capture");
-        }
-        cJSON *async = cJSON_CreateObject();
-        cJSON_AddBoolToObject(async, "_async", true);
-        return async;
-    }
-#endif
-#if CONFIG_HOMEHUB_VOICE
-    if (strcmp(command, "voice.configure") == 0) {
-        return voice_configure_command(params);
-    }
-#endif
-#if CONFIG_HOMEHUB_SENSECAP_SENSORS
-    if (strcmp(command, "sensors.read") == 0) {
-        return sensecap_sensors_command();
-    }
-#endif
     if (strcmp(command, "device.reset_vm") == 0) {
         return queue_ws_control(WS_CONTROL_RESET_VM, NULL);
     }
@@ -2143,219 +2029,6 @@ static void on_button_long_press(void) {
 }
 
 
-#if CONFIG_MUSE_ENABLED
-// ---- Muse hooks (app.h) -----------------------------------------------------
-
-void app_wifi_set_credentials(const char *ssid, const char *password, bool hidden) {
-    if (!ssid || !ssid[0]) {
-        wifi_known_forget_all();
-        ui_set_wifi(NULL);
-        return;
-    }
-    if (!wifi_known_remember(ssid, password ? password : "", hidden ? 1 : 0)) {
-        ESP_LOGW(TAG, "failed to save wifi network");
-    }
-}
-
-bool app_wifi_forget(const char *ssid) {
-    return wifi_known_forget(ssid);
-}
-
-#define MUSE_VM_RETRY_MIN_US (5LL * 1000 * 1000)
-#define MUSE_VM_RETRY_MAX_US (60LL * 1000 * 1000)
-
-// Muse's keeper joins Wi-Fi but can't reach the VM: that fetches the VM list
-// over HTTPS, which needs more stack than the keeper has, and by then there's
-// seldom the internal RAM for a task of its own. So the heartbeat does it (as
-// at boot), retrying until the session runs; from then on the session
-// reconnects by itself.
-static void muse_keep_vm_session(void) {
-    static int64_t next_try;
-    static int64_t backoff = MUSE_VM_RETRY_MIN_US;
-    if (!wifi_mgr_is_connected() || !config_is_provisioned() || noise_ctrl_is_running()) {
-        next_try = 0;
-        backoff = MUSE_VM_RETRY_MIN_US;
-        return;
-    }
-    int64_t now = esp_timer_get_time();
-    if (now < next_try || !operation_gate_take(0, "Muse VM connect")) return;
-    led_status_set_state(LED_STATE_WIFI_CONNECTED);
-    // Back from a nap: the same VM with the same token, without fetching the
-    // VM list again, which took most of the 15 s to reconnect. A refused
-    // token is refreshed as usual (ws_auth_failed).
-    bool connected = false;
-    if (s_muse_resume_vm) {
-        s_muse_resume_vm = false;
-        connected = noise_ctrl_reconnect(strcmp(s_ui_wifi, "down") == 0 ? NULL : s_ui_wifi);
-        if (connected) ESP_LOGI(TAG, "resuming the VM session from before the nap");
-    }
-    connected = connected
-                || (ensure_access_token_ready_with_gate_held(false, true)
-                    && connect_preferred_vm_with_gate_held(0));
-    ui_set_status(connected ? "auth_ok" : "auth_failed");
-    led_status_set_state(connected ? LED_STATE_AUTH_OK : LED_STATE_ERROR);
-    operation_gate_give();
-    if (!connected) {
-        ESP_LOGW(TAG, "no VM session; retrying in %llds", (long long)(backoff / 1000000));
-        next_try = now + backoff;
-        backoff = backoff * 2 > MUSE_VM_RETRY_MAX_US ? MUSE_VM_RETRY_MAX_US : backoff * 2;
-    }
-}
-
-// The heartbeat's pause, cut short once Muse joins Wi-Fi so the VM session
-// starts at once. Napping off Wi-Fi, there's nothing for the heartbeat to do,
-// and each tick wakes the CPU.
-static void muse_heartbeat_pause(void) {
-    xSemaphoreTake(s_muse_joined, pdMS_TO_TICKS(s_muse_napping ? 60000 : 5000));
-}
-
-app_wifi_join_t app_wifi_join_saved(int timeout_ms, bool first_only) {
-    if (!operation_gate_take(0, "Muse Wi-Fi connect")) return APP_WIFI_BUSY;
-    s_muse_napping = false;
-
-    // Unpaired, the LED keeps showing the pairing state; Wi-Fi is Muse's alone.
-    // With no network in range the LED and status stay as they were.
-    bool paired = config_is_provisioned();
-    char joined[WIFI_KNOWN_SSID_MAX + 1];
-    app_wifi_join_t result = join_saved_networks(
-        timeout_ms, first_only ? JOIN_FIRST : JOIN_ANY, paired, joined);
-    if (result == APP_WIFI_JOINED) {
-        ui_set_wifi(joined);
-        ui_set_status("wifi_connected");
-        persist_connected_wifi_channel();
-        if (paired) xSemaphoreGive(s_muse_joined);   // muse_keep_vm_session()
-    } else if (result == APP_WIFI_FAILED) {
-        ui_set_status("wifi_failed");
-        if (paired) led_status_set_state(LED_STATE_WS_DISCONNECTED);
-    } else if (result == APP_WIFI_NOT_NEARBY) {
-        s_muse_napping = true;   // off Wi-Fi until the next look
-    }
-    operation_gate_give();
-    return result;
-}
-
-int64_t app_wifi_none_nearby_at(void) {
-    return s_none_nearby_us;
-}
-
-bool app_wifi_nap(void) {
-    if (!operation_gate_take(0, "Muse Wi-Fi nap")) return false;
-    s_muse_resume_vm = s_muse_resume_vm || noise_ctrl_is_running();
-    disconnect_vm_transports();
-    wifi_mgr_disconnect();
-    s_muse_napping = true;
-    operation_gate_give();
-    return true;
-}
-#endif  // CONFIG_MUSE_ENABLED
-
-#if CONFIG_MUSE_ENABLED || CONFIG_HOMEHUB_VOICE
-// Muse's and the voice board's own Hatch session reach the VM with these.
-typedef struct {
-    const char *want_vm;
-    char *vm_id;
-    size_t id_cap;
-    char *vm_name;
-    size_t name_cap;
-    char *vm_token;
-    bool ok;
-    TaskHandle_t waiter;
-} hatch_vm_request_t;
-
-static const vm_info_t *find_vm_by_id(const vm_info_t *vms, int count, const char *want) {
-    for (int i = 0; i < count; i++) {
-        char id[128];
-        if (vms[i].vm_id && strcmp(vms[i].vm_id, want) == 0) return &vms[i];
-        if (vm_derive_id(vms[i].vm_url, id, sizeof(id)) && strcmp(id, want) == 0) {
-            return &vms[i];
-        }
-    }
-    return NULL;
-}
-
-// Runs on an internal-RAM stack: the caller's may be in PSRAM, and this reads
-// and (on token refresh) writes NVS.
-static void hatch_vm_task(void *arg) {
-    hatch_vm_request_t *req = arg;
-    if (config_is_provisioned() && operation_gate_take(pdMS_TO_TICKS(15000), "Muse VM lookup")) {
-        vm_info_t vms[VM_API_MAX_VMS];
-        int count = fetch_vms_with_refresh_with_gate_held(vms, VM_API_MAX_VMS);
-        if (count > 0) {
-            const vm_info_t *target = NULL;
-            if (req->want_vm && req->want_vm[0]) {
-                target = find_vm_by_id(vms, count, req->want_vm);
-            }
-            char preferred[256] = {0};
-            if (!target && config_get_str("vm_url", preferred, sizeof(preferred))
-                && preferred[0]) {
-                target = vm_find_by_url(vms, count, preferred);
-            }
-            if (!target) target = vm_find_default(vms, count);
-            const char *token = NULL;
-            if (target && vm_connect_params(target, req->vm_id, req->id_cap, &token)) {
-                req->vm_token = strdup(token);
-                strlcpy(req->vm_name, target->vm_name ? target->vm_name : "", req->name_cap);
-                req->ok = req->vm_token != NULL;
-            }
-            vm_list_free(vms, count);
-        }
-        operation_gate_give();
-    }
-    xTaskNotifyGive(req->waiter);
-    stack_monitor_record(NULL);
-    vTaskDelete(NULL);
-}
-
-bool app_hatch_vm_credentials(const char *want_vm, char *vm_id, size_t id_cap,
-                              char *vm_name, size_t name_cap, char **vm_token) {
-    hatch_vm_request_t req = {
-        .want_vm = want_vm, .vm_id = vm_id, .id_cap = id_cap,
-        .vm_name = vm_name, .name_cap = name_cap,
-        .waiter = xTaskGetCurrentTaskHandle(),
-    };
-    if (xTaskCreate(hatch_vm_task, "muse_vm", 8192, &req, 4, NULL) != pdPASS) {
-        return false;
-    }
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    *vm_token = req.vm_token;
-    return req.ok;
-}
-#endif  // CONFIG_MUSE_ENABLED || CONFIG_HOMEHUB_VOICE
-
-#if CONFIG_MUSE_ENABLED
-void app_ble_companion_set(bool advertise) {
-    if (advertise) start_ble_setup_server_if_needed();
-    ble_server_set_companion_advertising(advertise);
-    if (config_setup_complete()) ui_set_ble(advertise ? "companion" : "off");
-}
-
-bool app_confirm_pairing_press(void) {
-    factory_test_on_button_press();
-    if (!link_pairing_confirmation_required() || !ble_server_has_connection()) {
-        return false;
-    }
-    uint32_t session_generation = link_pairing_confirm_active_session();
-    if (session_generation) {
-        notify_pairing_confirmed(session_generation);
-        ESP_LOGI(TAG, "talk button confirmed active pairing session");
-    }
-    return true;
-}
-
-static void reset_setup_task(void *arg) {
-    (void)arg;
-    reset_setup_from_control("Muse menu reset");
-    stack_monitor_record(NULL);
-    vTaskDelete(NULL);
-}
-
-void app_reset_setup_async(void) {
-    if (xTaskCreate(reset_setup_task, "muse_reset", 4096, NULL, 4, NULL) != pdPASS) {
-        atomic_store_explicit(&s_setup_reset_pending, true, memory_order_release);
-    }
-}
-#endif  // CONFIG_MUSE_ENABLED
-
 // ---- VM transport status forwarding ----------------------------------------
 
 static void ws_unpaired_task(void *arg) {
@@ -2424,13 +2097,8 @@ static void ota_verify_task(void *arg) {
     (void)arg;
     int64_t deadline = esp_timer_get_time() + OTA_VERIFY_TIMEOUT_US;
     while (esp_timer_get_time() < deadline) {
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         bool healthy = pocket_local_boot_ready();
         const char* health_check = "local screen and CrossPoint recovery ready";
-#else
-        bool healthy = noise_ctrl_is_connected();
-        const char* health_check = "control WS up";
-#endif
         if (healthy) {
             if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
                 ESP_LOGI(TAG, "OTA image validated (%s)", health_check);
@@ -2484,9 +2152,6 @@ void app_run(void) {
     cJSON_InitHooks(&hooks);
 
     s_operation_gate = xSemaphoreCreateBinary();
-#if CONFIG_MUSE_ENABLED
-    s_muse_joined = xSemaphoreCreateBinary();
-#endif
     s_auth_lock = xSemaphoreCreateMutex();
     s_setup_window_lock = xSemaphoreCreateMutex();
     if (!s_operation_gate || xSemaphoreGive(s_operation_gate) != pdTRUE) {
@@ -2498,9 +2163,6 @@ void app_run(void) {
     wifi_known_init();
 
     identity_init();
-#if CONFIG_MUSE_ENABLED
-    muse_glue_storage_ready();
-#endif
 
     const esp_app_desc_t *app_desc = esp_app_get_description();
     char sn[CUSTOMER_PRODUCT_INFO_SN_LEN + 1] = {0};
@@ -2627,24 +2289,10 @@ void app_run(void) {
     }
 
     s_setup_stage = setup_complete ? "done" : "idle";
-#if CONFIG_MUSE_ENABLED
-    // Muse's talk button confirms pairing and its menu resets setup; the Link
-    // button GPIO may be a display or codec pin on these boards.
-    (void)on_button_short_press;
-    (void)on_button_double_press;
-    (void)on_button_long_press;
-#else
     if (!button_init(on_button_short_press, on_button_double_press,
                      on_button_long_press)) {
         ESP_LOGW(TAG, "button init failed — physical setup reset unavailable");
     }
-#endif
-#if CONFIG_HOMEHUB_VOICE
-    voice_init();
-#endif
-#if CONFIG_HOMEHUB_SENSECAP_SENSORS
-    sensecap_sensors_init();
-#endif
 
     if (!setup_complete) {
         // Unpaired devices advertise automatically — no button press is needed
@@ -2658,12 +2306,6 @@ void app_run(void) {
     } else {
         ui_set_ble("off");
         ESP_LOGI(TAG, "BLE setup disabled; long-press reset to pair again");
-#if CONFIG_MUSE_ENABLED && CONFIG_SPIRAM
-        // Muse may turn on its BLE companion later. The controller needs a
-        // 30 KB internal block that TLS and the VM session leave fragmented,
-        // so bring the stack up now; it stays silent until advertising is on.
-        start_ble_setup_server_if_needed();
-#endif
     }
 
     // Dev override: CONFIG_HOMEHUB_WIFI_SSID lets us skip BLE provisioning
@@ -2752,10 +2394,6 @@ void app_run(void) {
         ESP_LOGI(TAG, "no wifi creds, waiting for BLE provision");
     }
 
-#if CONFIG_MUSE_ENABLED
-    muse_glue_link_ready();
-#endif
-
     // Heartbeat: log full state every 5 s so we can tell where we're stuck.
     stack_monitor_t stack = STACK_MONITOR_INIT;
     tunnel_stats_t prev_tun = {0};
@@ -2764,10 +2402,6 @@ void app_run(void) {
                                      memory_order_acq_rel)) {
             reset_setup_from_control("deferred setup reset");
         }
-
-#if CONFIG_MUSE_ENABLED
-        muse_keep_vm_session();
-#endif
 
         // Runs on every heartbeat tick, and does two things.
         //
@@ -2832,10 +2466,6 @@ void app_run(void) {
                  (unsigned long)(tun.tx_dropped - prev_tun.tx_dropped));
         prev_tun = tun;
         stack_monitor_record(&stack);
-#if CONFIG_MUSE_ENABLED
-        muse_heartbeat_pause();
-#else
         vTaskDelay(pdMS_TO_TICKS(5000));
-#endif
     }
 }

@@ -99,27 +99,24 @@ class LinkPairingHandshakeTest(unittest.TestCase):
                 built_crypto / "drivers/everest/libeverest.a",
                 built_crypto / "drivers/p256-m/libp256m.a",
             ]
-            for enabled in (False, True):
-                with self.subTest(manufacturer_attestation=enabled):
-                    executable = temp / f"pairing-{int(enabled)}"
-                    command = [
-                        *cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "-Wno-unused-function", "-Wno-unused-variable",
-                        f"-DTEST_PAIRING_EFUSE_AUTH={int(enabled)}",
-                    ]
-                    for include in includes:
-                        command.extend(["-I", str(include)])
-                    library_args = [str(path) for path in libraries]
-                    if sys.platform.startswith("linux"):
-                        library_args = ["-Wl,--start-group", *library_args, "-Wl,--end-group"]
-                    command.extend([
-                        str(ROOT / "tests/link_pairing_handshake_harness.c"),
-                        str(ROOT / "main/pairing_transcript.c"),
-                        str(ROOT / "main/pairing_signer_policy.c"), str(cjson / "cJSON.c"),
-                        *library_args, "-o", str(executable),
-                    ])
-                    run(command, temp)
-                    self.assertIn("PASS actual pairing:", run([str(executable)], temp))
+            executable = temp / "pairing"
+            command = [
+                *cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-Wno-unused-function", "-Wno-unused-variable",
+            ]
+            for include in includes:
+                command.extend(["-I", str(include)])
+            library_args = [str(path) for path in libraries]
+            if sys.platform.startswith("linux"):
+                library_args = ["-Wl,--start-group", *library_args, "-Wl,--end-group"]
+            command.extend([
+                str(ROOT / "tests/link_pairing_handshake_harness.c"),
+                str(ROOT / "main/pairing_transcript.c"),
+                str(ROOT / "main/pairing_signer_policy.c"), str(cjson / "cJSON.c"),
+                *library_args, "-o", str(executable),
+            ])
+            run(command, temp)
+            self.assertIn("PASS actual pairing:", run([str(executable)], temp))
 
 
 if __name__ == "__main__":

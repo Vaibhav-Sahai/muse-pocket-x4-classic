@@ -68,8 +68,8 @@ class LinkNoiseTunnelTest(unittest.TestCase):
                                                       "#define CTRL_BODY_CHUNK_MAX",
                                                       "#define OUT_SVC_SCRATCH",
                                                       "#define OUT_ENV_SCRATCH")))
-            ws_start = control.index("#if CONFIG_SPIRAM\n#define WS_BUF_SIZE")
-            ws_end = control.index("#endif", ws_start) + len("#endif")
+            ws_start = control.index("#define WS_BUF_SIZE")
+            ws_end = control.index("\n", ws_start)
             constants += "\n" + control[ws_start:ws_end]
             (out / "control_sender.inc").write_text(constants + "\n" + control[start:end])
             start = control.index("cleanup:\n") + len("cleanup:\n")
@@ -101,7 +101,7 @@ class LinkNoiseTunnelTest(unittest.TestCase):
                 [*shlex.split(os.environ.get("CXX", "c++")), "-std=c++17",
                  "-Wall", "-Wextra", "-Werror", "-g",
                  "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                 "-DCONFIG_SPIRAM=1", "-DCONFIG_HOMEHUB_TUNNEL=1",
+                 "-DCONFIG_HOMEHUB_TUNNEL=1",
                  "-I", str(ROOT / "main"), "-I", tmpdir,
                  "-I", str(core / "include"),
                  str(ROOT / "tests/link_noise_tunnel_harness.cpp"),

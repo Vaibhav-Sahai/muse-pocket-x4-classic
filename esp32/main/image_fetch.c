@@ -18,11 +18,7 @@
 #include "image_fetch.h"
 #include "led_status.h"
 #include "sdkconfig.h"
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
 #include "pocket.h"
-#endif
-
-#if CONFIG_HOMEHUB_DISPLAY_COMMANDS
 
 #include <stdatomic.h>
 #include <stdint.h>
@@ -51,16 +47,8 @@ static const char *TAG = "link.image";
 // scratch, and the receive buffer needs one contiguous block, so without
 // PSRAM it rarely fits next to the Noise session.
 #define FETCH_HTTP_BYTES    (6 * 1024)
-#if CONFIG_HOMEHUB_LED_BACKEND_MUSE && CONFIG_SPIRAM && CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC
-// On boards with the full UI, mbedTLS allocates from PSRAM, so HTTPS only adds a little
-// socket state and needs no large internal block. The display backends keep
-// the sizes they were tuned with.
-#define FETCH_TLS_BYTES     (8 * 1024)
-#define FETCH_TLS_BLOCK     1
-#else
 #define FETCH_TLS_BYTES     (26 * 1024)
 #define FETCH_TLS_BLOCK     (17 * 1024)
-#endif
 // Left for Wi-Fi, lwIP and the Noise session: never start a download that
 // would go below it, and abort one if free RAM drops under the floor.
 #define FETCH_RESERVE_BYTES (4 * 1024)
@@ -105,13 +93,8 @@ typedef struct {
 
 // Boards with the full UI also take IMAGE_FETCH_CENTRE, which centres a JPEG down the
 // screen and starts raw data at the top. The display backends don't.
-#if CONFIG_HOMEHUB_LED_BACKEND_MUSE
-#define CENTRED(f) ((f)->row == IMAGE_FETCH_CENTRE)
-#define MIN_ROW    IMAGE_FETCH_CENTRE
-#else
 #define CENTRED(f) false
 #define MIN_ROW    0
-#endif
 // The row raw data starts at, and the top of the space a JPEG must fit.
 #define TOP_ROW(f) (CENTRED(f) ? 0 : (f)->row)
 
@@ -328,9 +311,7 @@ static void fetch_task(void *arg) {
     f->deadline_us = start + FETCH_DEADLINE_MS * 1000LL;
     image_fetch_result_t result = { .code = "download_failed" };
     log_memory("image download start");
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     pocket_image_begin();
-#endif
 
     esp_http_client_config_t cfg = {
         .url = f->url,
@@ -372,14 +353,9 @@ static void fetch_task(void *arg) {
             fail = draw_raw(f, &rows);
             result.height = rows;
         }
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
         // Keep the existing character when a download is incomplete.
         if(fail) pocket_image_abort();
         else if(!pocket_image_complete()) fail="display refresh failed";
-#else
-        // Show what arrived, even if the download broke off.
-        led_status_draw_done();
-#endif
         if (fail && f->timed_out) fail = "download timed out";
         if (fail) {
             result.message = fail;
@@ -392,9 +368,7 @@ static void fetch_task(void *arg) {
             result.code = NULL;
         }
     }
-#if CONFIG_HOMEHUB_LED_BACKEND_XTEINK_X4_CLASSIC
     if(!result.ok) pocket_image_abort();
-#endif
     if (f->http) esp_http_client_cleanup(f->http);
 
     result.bytes = f->bytes;
@@ -476,18 +450,3 @@ bool image_fetch_start(const char *url, int row, image_fetch_done_cb done,
     }
     return true;
 }
-
-#else
-
-bool image_fetch_start(const char *url, int row, image_fetch_done_cb done,
-                       void *user, const char **code, const char **message) {
-    (void)url;
-    (void)row;
-    (void)done;
-    (void)user;
-    *code = "unsupported";
-    *message = "no display";
-    return false;
-}
-
-#endif
