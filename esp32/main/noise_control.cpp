@@ -77,7 +77,8 @@ static constexpr int64_t POCKET_ASK_MIN_GAP_US = 15000000;
 #define RECONNECT_MAX_MS          15000
 #define RECONNECT_AUTH_FAILED_MS  60000
 #define RECONNECT_DELAY_STEP_MS   250
-#define KEEPALIVE_INTERVAL_MS     60000
+// 20 s: a proxy or NAT on the way may drop a connection that is quiet for longer.
+#define KEEPALIVE_INTERVAL_MS     20000
 #define IDLE_QUIET_MS             50      // quiet this long,
 #define IDLE_POLL_MS              10      // then wait on the socket at most this long
 #define STABLE_SESSION_MS         30000
