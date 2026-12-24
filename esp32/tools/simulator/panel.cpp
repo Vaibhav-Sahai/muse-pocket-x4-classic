@@ -1,7 +1,6 @@
-// What each number here rests on:
-//   SSD1677 refresh times: the vendor timings noted in Ssd1677Driver.cpp.
-//   UC8279 partial refresh time: the field measurement noted in Uc8279X4Driver.cpp.
-//   Everything marked "estimate": a plausible value, never measured on this reader.
+// Refresh and power times are what owners of an X4 or X4 Pro with the same controller
+// measured at the panel's BUSY pin; docs/simulator.md lists the sources. Everything marked
+// "estimate" is a plausible value nobody measured.
 #include "panel.h"
 #include "simulator.h"
 #include <algorithm>
@@ -12,9 +11,16 @@
 namespace sim {
 namespace {
 constexpr int64_t MS = 1000;
-constexpr int64_t RESET_US = 10 * MS;     // estimate
-constexpr int64_t POWER_ON_US = 80 * MS;  // estimate
-constexpr int64_t POWER_OFF_US = 40 * MS; // estimate
+constexpr int64_t RESET_US = 10 * MS; // estimate
+
+struct Times {
+    int64_t full, fast, power_on, power_off;
+};
+constexpr Times SSD1677 = {3800 * MS, 500 * MS, 84 * MS, 139 * MS};
+constexpr Times UC8179 = {1500 * MS, 560 * MS, 127 * MS, 82 * MS};
+constexpr Times UC8279 = {1327 * MS, 483 * MS, 40 * MS, 77 * MS};
+constexpr int64_t SSD1677_HALF_US = 1690 * MS; // a clear with a faked temperature
+
 constexpr float GHOST = 0.08f; // estimate: how much of the old picture a CHANGE refresh leaves
 
 using Plane = std::vector<uint8_t>;
@@ -258,7 +264,7 @@ class Ssd1677 : public Panel {
         bool starts_power = (sequence_ & 0xC0) == 0xC0;
         powered_ = powered_ || starts_power;
         if (!(sequence_ & 0x04)) { // power only, no picture
-            stay_busy(sequence_ & 0x03 ? POWER_OFF_US : POWER_ON_US);
+            stay_busy(sequence_ & 0x03 ? SSD1677.power_off : SSD1677.power_on);
         } else if (!powered_) {
             complain("SSD1677 refresh 0x%02x with the panel power off", sequence_);
         } else {
@@ -273,7 +279,9 @@ class Ssd1677 : public Panel {
         bool change_only = sequence_ & 0x08; // display mode 2
         bool ignore_old = source_options_ & 0x40;
         bool own_temperature = sequence_ & 0x20; // clear: the shorter "half" refresh
-        int64_t length = (change_only ? 500 : own_temperature ? 1800 : 1000 /* estimate */) * MS;
+        int64_t length = change_only       ? SSD1677.fast
+                         : own_temperature ? SSD1677.full
+                                           : SSD1677_HALF_US;
         glass.start(change_only ? Glass::CHANGE : Glass::CLEAR, now(), length);
         for (int row = 0; row < GLASS_H; ++row) {
             // Rows are wired in reverse on this glass; scan bit 0 reverses them again.
@@ -299,7 +307,7 @@ class Ssd1677 : public Panel {
 
 class Uc81xx : public Panel {
   public:
-    explicit Uc81xx(bool is_8279) : is_8279_(is_8279) {
+    explicit Uc81xx(bool is_8279) : is_8279_(is_8279), times_(is_8279 ? UC8279 : UC8179) {
         fill_with_noise(old_);
         fill_with_noise(new_);
     }
@@ -334,11 +342,11 @@ class Uc81xx : public Panel {
         switch (command) {
         case 0x02:
             powered_ = false;
-            stay_busy(POWER_OFF_US);
+            stay_busy(times_.power_off);
             break;
         case 0x04:
             powered_ = true;
-            stay_busy(POWER_ON_US);
+            stay_busy(times_.power_on);
             break;
         case 0x12:
             refresh();
@@ -425,7 +433,7 @@ class Uc81xx : public Panel {
         }
         // The driver picks the quick waveform by faking a hot panel.
         bool change_only = partial_ || temperature_ == 0x5A;
-        int64_t length = (change_only ? 443 : 1800 /* estimate */) * MS;
+        int64_t length = change_only ? times_.fast : times_.full;
         stay_busy(length);
         if (is_8279_ && partial_ && !has_window_) {
             complain("UC8279 partial refresh without a window shows nothing");
@@ -456,6 +464,7 @@ class Uc81xx : public Panel {
     }
 
     const bool is_8279_;
+    const Times times_;
     Plane old_ = Plane(GLASS_W / 8 * ROWS), new_ = Plane(GLASS_W / 8 * ROWS);
     size_t position_ = 0;
     int read_position_ = 0;

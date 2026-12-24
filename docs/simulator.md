@@ -54,8 +54,17 @@ latched, and a button without its pull-up.
 **These are estimates, not measurements:**
 
 - How strong ghosting is, how grey it looks and how a refresh flashes.
-- Refresh times. The SSD1677 ones come from comments in its driver; the others are guesses.
 - How long starting, Wi-Fi and Muse take.
+
+**Refresh times are other people's measurements.** They come from X4 and X4 Pro readers with
+the same controllers and drivers, at room temperature. Nobody has published any for an
+X4 Classic, and a cold panel is slower.
+
+| Panel | Full | Fast | Power on, off | Measured by |
+|---|---|---|---|---|
+| SSD1677 | 3800 ms | 500 ms | 84, 139 ms | [eenk](https://github.com/t0mg/eenk/pull/7) (full, one reading; the [datasheet](https://www.laskakit.cz/user/related_files/gdeq0426t82.pdf) says 4 s), [explorink](https://explorink.com/hardware/xteink-x4/) (fast), [GxEPD2](https://github.com/ZinggJM/GxEPD2/blob/master/src/gdeq/GxEPD2_426_GDEQ0426T82.h) (power, same panel in another device) |
+| UC8179 | 1500 ms | 560 ms | 127, 82 ms | [berean-os](https://github.com/victorstein/berean-os/blob/cafe00fd2c99902a102baecb8c18d748ee07724e/docs/superpowers/notes/responsiveness-baseline.md), [CrossInk](https://github.com/uxjulia/CrossInk/issues/651) (refreshes), [x4prosim](https://github.com/prokrypt/x4prosim/pull/23) (power) |
+| UC8279 | 1327 ms | 483 ms | 40, 77 ms | [x4pro-emu](https://github.com/kycube/x4pro-emu/blob/7df1a46360e16ab9b1165f883572020dbf84b7c9/docs/log.md), [eink-qemu](https://github.com/serialx/eink-qemu/blob/841a6622e5ce070e90ac19a948fce59999be62d4/eink-qemu/x4pro-calibration-design.md) (refreshes, power on), [agentlink](https://github.com/mrg327/agentlink/issues/30) (power off) |
 
 **These are not simulated:** processor speed, two cores running at once, memory and
 stack limits, power use. Code can work here and still be too slow or too big for the reader.

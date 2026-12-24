@@ -28,23 +28,33 @@ def save_screens(panel, folder, ghosting):
             count += 1
             reader.screenshot(folder / f"{count:02}-{name}.png", ghosting)
 
+        def until_redrawn(action, *values):
+            # Some pictures are only up for a moment, and how soon depends on the panel.
+            before = reader.frame()
+            action(*values)
+            for _ in range(200):
+                if reader.frame() != before:
+                    return
+                reader.run(0.05)
+            raise RuntimeError("the screen did not change")
+
         def open_app(row):
             reader.press("confirm")
             while reader.state()["row"] != row: # Apps opens on the row it was left on
                 reader.press("bottom_right", wait=1)
-            reader.press("confirm")
+            until_redrawn(reader.press, "confirm", 0.15, 0)
 
         reader.run(6)
         save("connecting")
         reader.run(16)
         save("ready")
         reader.set("autoreply", 1)
-        reader.caption("Reading through your notes and picking out what matters for today.")
-        reader.run(2)
+        until_redrawn(reader.caption,
+                      "Reading through your notes and picking out what matters for today.")
         save("wave")
         reader.run(8)
         save("caption")
-        reader.press("power", wait=3.2)
+        until_redrawn(reader.press, "power", 0.15, 0)
         save("info-toast")
         reader.run(5)
         reader.press("bottom_right")

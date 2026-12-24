@@ -265,7 +265,8 @@ class Muse(Simulated):
         self.assertIn("Sample status", reader.state()["status"])
 
     def test_a_caption_waves_and_then_leaves_a_clean_screen(self):
-        reader = self.ready()
+        # Not on the SSD1677: there the redraw before the wave outlasts the wave.
+        reader = self.ready("uc8179")
         before = reader.state()
         reader.caption("Hello there.")
         reader.run(1.5)
