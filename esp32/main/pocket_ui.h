@@ -82,7 +82,7 @@ extern int selected_row, cadence, battery;
 extern int64_t last_status_us, last_draw_us;
 extern led_state_t state;
 extern char title[64], status[241];
-extern char toast[48];
+extern char toast[64];
 extern int64_t toast_until_us;
 extern pocket_caption_history_t caption_history;
 extern int history_age;

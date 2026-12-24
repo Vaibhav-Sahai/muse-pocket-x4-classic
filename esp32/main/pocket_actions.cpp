@@ -14,7 +14,7 @@ const int cadences[] = {2, 5, 15, 30};
 } // namespace
 
 void activate_settings_row() {
-    bool go_to_sleep = false;
+    bool go_to_sleep = false, settings_changed = false;
     {
         Locked hold;
         switch (selected_row) {
@@ -25,12 +25,12 @@ void activate_settings_row() {
                     break;
                 }
             }
-            save_settings();
+            settings_changed = true;
             break;
         case ROW_ORIENTATION:
             flipped = !flipped;
             force_full = true;
-            save_settings();
+            settings_changed = true;
             break;
         case ROW_SLEEP:
             go_to_sleep = true;
@@ -56,6 +56,9 @@ void activate_settings_row() {
     if (go_to_sleep) {
         sleep_now();
         return;
+    }
+    if (settings_changed) {
+        save_settings(); // after the unlock: a flash write is slow
     }
     notify();
 }
@@ -86,7 +89,7 @@ void show_quote() { // local, offline: cute/ironic reading quote as caption
 }
 
 void show_older_caption() { // cycle newest -> older -> newest ...
-    int count;
+    int count, age = 0;
     {
         Locked hold;
         count = caption_history.count;
@@ -94,8 +97,9 @@ void show_older_caption() { // cycle newest -> older -> newest ...
             active_app = POCKET_APP_HISTORY;
             force_full = true;
             history_age = (history_age + 1) % count;
-            snprintf(status, sizeof(status), "%s",
-                     pocket_caption_history_get(&caption_history, history_age));
+            age = history_age;
+            const char *older = pocket_caption_history_get(&caption_history, age);
+            snprintf(status, sizeof(status), "%s", older ? older : "");
             last_status_us = esp_timer_get_time();
         }
     }
@@ -104,10 +108,10 @@ void show_older_caption() { // cycle newest -> older -> newest ...
         return;
     }
     char msg[48];
-    if (history_age == 0) {
+    if (age == 0) {
         snprintf(msg, sizeof(msg), "Latest caption");
     } else {
-        snprintf(msg, sizeof(msg), "Caption %d of %d (older)", history_age + 1, count);
+        snprintf(msg, sizeof(msg), "Caption %d of %d (older)", age + 1, count);
     }
     show_toast(msg);
 }

@@ -85,13 +85,13 @@ void render_task(void *) {
                 locked([&] {
                     refreshes = full ? 0 : refreshes + 1;
                     last_draw_us = now;
+                    go_to_sleep = go_to_sleep && sleeping; // sleep_now() may have given up
                 });
             }
         }
+        go_to_sleep = go_to_sleep && bus.healthy(); // a failed frame means staying awake
         if (go_to_sleep) {
-            if (bus.healthy()) {
-                panel->deepSleep(bus);
-            }
+            panel->deepSleep(bus);
             // GPIO6 is the SD card's active-low power enable: HIGH powers it
             // down. GPIO2/GPIO5 are buttons on this board; never drive them.
             pinMode(PIN_SD_POWER, OUTPUT);
@@ -106,12 +106,20 @@ void render_task(void *) {
 }
 
 void sleep_now() {
-    locked([&] {
+    // One step, so a render pass that sees `sleeping` also finishes this ticket.
+    uint32_t ticket = locked([&] {
         sleeping = true;
         force_full = true;
+        return ++requested_frame;
     });
-    if (!await_frame(request_frame())) {
+    notify();
+    if (!await_frame(ticket)) {
         ESP_LOGE(TAG, "sleep screen or panel power-down failed; leaving recovery buttons active");
+        locked([&] {
+            sleeping = false;
+            force_full = true;
+        });
+        show_toast("Could not sleep");
         return;
     }
     gpio_hold_en(GPIO_NUM_10); // EPD RST on Classic (GPIO14 is EPD DC)
