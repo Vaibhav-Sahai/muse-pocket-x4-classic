@@ -49,10 +49,9 @@ The top shows the Muse's name and battery level. The middle holds a **480×480**
 character image. Up to four lines of status text sit below it. Connection state
 and the settings shortcut appear at the bottom.
 
-After pairing, the reader sends your Muse one message asking it to display its
-character and keep the caption current. Muse supplies these updates by calling
-the gadget's commands; the firmware does not independently know what Muse is
-doing. The original neutral display icon stays visible until an image arrives.
+Your Muse sends the character and the captions; the firmware does not
+independently know what Muse is doing. The original neutral display icon stays
+visible until an image arrives.
 
 ## Pairing and sending updates
 
@@ -68,26 +67,9 @@ request to send a character and status to the display.
 
 ## Buttons
 
-The X4 Classic has seven buttons and no touch, so it gets a **mini-app
-launcher**: Confirm opens an Apps menu (Status, Quotes, Weather, Brief,
-History, Pomodoro, Info, Settings), and every physical button does
-something. Status/Weather/Brief ask your Muse over chat to push a fresh
-caption; Quotes is a dedicated Bottom Right press on the main screen
-(local, offline, no menu needed); Pomodoro is a 25/5 focus timer.
-
-| Button | Main screen | Apps / Settings |
-| --- | --- | --- |
-| Side Left | Confirm pairing; retry setup | SDK setup control |
-| Side Right | Open settings | Select the next row/app; from Info or Pomodoro, back to Apps |
-| Power | Clean refresh + info toast; hold 3 seconds to sleep | Launch app / change setting |
-| Bottom Left | Cycle past captions | Previous app/row; Pomodoro reset |
-| Bottom Right | **Quote** (dedicated, instant) | Next app/row; Pomodoro length |
-| Confirm | Open Apps; hold 3 seconds for status + character | Open app / change setting |
-| Back | Open Settings on Return to CrossPoint; hold 3 seconds to return, only while the character is showing | Exit to main/apps |
-
-Holding Back to return uses the same verified-recovery check as the settings
-row; if CrossPoint is not verified, the reader stays in Muse Pocket and says
-so.
+Everything runs from the reader's seven buttons: Confirm opens the mini-apps,
+Bottom Right shows a quote and Back leads to Settings. The
+[button guide](docs/usage.md#what-each-button-does) lists every press.
 
 To return to the e-reader, select **Return to CrossPoint** and hold Power for
 3 seconds. You can also hold **Right during startup**. See the
@@ -102,9 +84,8 @@ that test unit is not known. The generic public build is compiled and tested
 separately. SSD1677, UC8179 and UC8279 panel drivers are included and probed,
 but no specific variant has been confirmed on a physical Classic.
 
-Text currently uses an ASCII font: accented characters and emoji appear as `?`.
-Images are black and white with dithering. Sleep shows a "Sleeping" screen and stops
-live updates. The character is held in memory and requested again after restart.
+Images are black and white and captions are plain ASCII; the
+[command guide](docs/usage.md#commands-your-muse-can-call) has the limits.
 Remote firmware updates are disabled to preserve the CrossPoint recovery slot.
 
 ## For contributors and coding agents

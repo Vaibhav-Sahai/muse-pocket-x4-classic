@@ -17,23 +17,38 @@ limitations under the License.
 <!-- Modified by Muse Pocket: X4 Classic-specific build and installation guidance. -->
 # X4 Classic firmware work
 
-For this repository, follow [the root agent guide](../AGENTS.md) and the
-[Muse Pocket skill](../skills/muse-pocket/SKILL.md). The only supported product is
-the **Xteink X4 Classic**, target **esp32s3**.
+Read [the root agent guide](../AGENTS.md) first; it lists the other guides. The
+[Muse Pocket skill](../skills/muse-pocket/SKILL.md) covers common tasks. The only
+supported product is the **Xteink X4 Classic**, target **esp32s3**; never install
+this image on another reader.
 
-Build from the repository root with
-`esp32/tools/pocket/build-classic.sh`. The helper uses ESP-IDF 6.0.1 and
-`sdkconfig.defaults`. Add the user's own SDK
-token only afterward with the private packager; never put it in `sdkconfig`.
+Build from the repository root with `esp32/tools/pocket/build-classic.sh`, as the
+[build guide](../docs/build.md) describes. Add the user's own SDK token only
+afterward with the private packager; never put it in `sdkconfig`. Install only
+the private application image, as the [install guide](../docs/install.md) describes.
 
-Install through CrossPoint's **Settings → System → SD Card Firmware Update**,
-using only the private application image. **Never use `idf.py flash`, a merged image or
-full-flash arguments on this reader.** Use CrossPoint's app-only SD updater.
-Leave the bootloader, partition table, eFuses, stock calibration and pairing
-storage alone.
-`idf.py flash` would overwrite the bootloader and partition table. Keep the
-pinned CrossPoint 2.0.0 x4c image in the other slot, and leave remote Muse OTA disabled.
+## Hard rules
 
-Read [build](../docs/build.md), [install/recovery](../docs/install.md) and
-[commands](../docs/usage.md) as needed. Preserve third-party licenses. The public placeholder art is original source;
-SDK Jollybot assets and generated user characters are not included.
+Copied word for word from [the root agent guide](../AGENTS.md#boundaries-that-matter),
+which has the detail. Change them there first.
+
+- Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
+  addresses into source, docs, logs or command arguments. Let the user enter
+  their own SDK token through the packager's hidden prompt or trusted stdin.
+- Packaged `.bin` files contain credentials. Keep them local. Source and normal
+  builds stay uncredentialed; do not publish generated config or build folders.
+- **Never use `idf.py flash`, a merged image or full-flash arguments on this
+  reader.** Use CrossPoint's app-only SD updater. Leave the bootloader, partition
+  table, eFuses, stock calibration and pairing storage alone.
+- Keep the exact pinned CrossPoint image (2.0.0 x4c) in the other firmware
+  slot. Boot confirmation requires
+  controls, a completed panel refresh and that image's pinned digest. Do not
+  weaken the check or confirm boot merely because Muse connected. Remote Muse
+  OTA stays disabled.
+- Do not reset pairing to fix a display or caption problem. Establish the actual
+  connection, image-fetch and command result first.
+- If the file name is already on the SD card: Reuse an existing exact match; stop
+  on a different existing file rather than overwriting it.
+
+Preserve upstream license headers and the modification notices; see
+[Upstream and licenses](../CONTRIBUTING.md#upstream-and-licenses).
