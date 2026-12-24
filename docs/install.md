@@ -13,6 +13,8 @@ recovery image all differ.
 
 Keep the reader charged during updates. Use the [private app image you built](build.md),
 not a bootloader, partition table, merged flash image or someone else's binary.
+Leave the bootloader, partition table, eFuses, stock calibration and pairing
+storage alone.
 
 ## Copy the file to microSD
 
@@ -26,7 +28,7 @@ Either copy the private `.bin` directly onto the microSD card, or use CrossPoint
 5. Download it back and compare its size and SHA256 with the packager's output.
 
 For agents using the file-transfer API, see [AGENTS.md](../AGENTS.md). Do not
-overwrite an existing file unless you know what it is; use a new name instead.
+overwrite an existing file; use a new name instead.
 
 ## Install from the reader
 

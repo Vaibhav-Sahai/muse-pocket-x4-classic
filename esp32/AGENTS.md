@@ -27,8 +27,11 @@ Build from the repository root with
 token only afterward with the private packager; never put it in `sdkconfig`.
 
 Install through CrossPoint's **Settings → System → SD Card Firmware Update**,
-using only the private application image. **Never run `idf.py flash` for
-this reader.** It would overwrite the bootloader and partition table. Keep the
+using only the private application image. **Never use `idf.py flash`, a merged image or
+full-flash arguments on this reader.** Use CrossPoint's app-only SD updater.
+Leave the bootloader, partition table, eFuses, stock calibration and pairing
+storage alone.
+`idf.py flash` would overwrite the bootloader and partition table. Keep the
 pinned CrossPoint 2.0.0 x4c image in the other slot, and leave remote Muse OTA disabled.
 
 Read [build](../docs/build.md), [install/recovery](../docs/install.md) and

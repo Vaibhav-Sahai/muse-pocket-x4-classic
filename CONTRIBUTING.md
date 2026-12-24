@@ -37,9 +37,13 @@ tested and whether the evidence is a log, a photo or a user's confirmation.
 ## Before opening an issue or pull request
 
 Review every staged file. Keep private images, generated `sdkconfig`, account
-tokens, Wi-Fi details and device logs out of commits and attachments. The public
-tree checker also scans reachable Git history: deleting a credential in a later
-commit does not remove its earlier exposure. If a credential is exposed, revoke
+tokens, Wi-Fi details and device logs out of commits and attachments. If a log
+is needed as evidence, paste only the lines that matter into the issue or pull
+request text, after checking them for credentials and network details. Do not
+share a whole log anywhere else either.
+
+The public tree checker also scans reachable Git history: deleting a credential
+in a later commit does not remove its earlier exposure. If a credential is exposed, revoke
 it and arrange a proper history cleanup; do not quote it in the issue.
 
 Use your own Muse and token for testing. A contributor's build should not change

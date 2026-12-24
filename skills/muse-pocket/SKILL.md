@@ -27,12 +27,15 @@ computer address, Wi-Fi network, paired Muse name or remote-control tool.
 Read `docs/install.md` and the device-operation section of `AGENTS.md`. Establish
 the actual reader model, CrossPoint version and URL shown by its File Transfer
 screen. Upload only the private application image and verify a full download
-readback by size and SHA256. Reuse an exact matching file; stop on an unknown
-existing file instead of overwriting it. Upload success is not flash success.
+readback by size and SHA256. Reuse an existing exact match;
+stop on a different existing file rather than overwriting it. Upload success is
+not flash success.
 
-Use CrossPoint's **SD Card Firmware Update** into the inactive slot. Never run
-`idf.py flash` or write a bootloader, partition table, merged image or eFuses on
-this reader. Keep the pinned CrossPoint image (2.0.0 x4c) in the other slot,
+Use CrossPoint's **SD Card Firmware Update** into the inactive slot.
+**Never use `idf.py flash`, a merged image or full-flash arguments on this
+reader.** Use CrossPoint's app-only SD updater. Leave the bootloader, partition
+table, eFuses, stock calibration and pairing storage alone.
+Keep the pinned CrossPoint image (2.0.0 x4c) in the other slot,
 and never install this image on another reader.
 Firmware update selection and pairing confirmation require physical button taps;
 request those when remote access cannot perform them.
@@ -50,4 +53,6 @@ caption. Check the paired identity, the Muse's command results and the image
 format. Use `display.draw_url` for a 480×480 baseline JPEG and `pocket.set_status`
 for short ASCII text; a previous image must survive a failed download. The startup
 chat request asks Muse to keep the status current, but it is not an independent
-activity subscription. Do not reset pairing as a first response to a UI problem.
+activity subscription. Do not reset pairing to fix a display or caption problem.
+Establish the actual connection, image-fetch and command result first. The same
+goes for any other UI problem.
