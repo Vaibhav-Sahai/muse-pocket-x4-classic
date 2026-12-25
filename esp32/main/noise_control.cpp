@@ -41,7 +41,6 @@
 extern "C" {
 #include "cJSON.h"
 #include "led_status.h"
-#include "ota.h"
 }
 
 #include <xplat/noise/core/ClientSession.h>
@@ -1074,22 +1073,6 @@ static char *build_register_json(void) {
                     nullptr, nullptr);
     }
 
-    if (ota_is_enabled()) {
-        cJSON *ota_required = cJSON_CreateObject();
-        cJSON_AddItemToObject(ota_required, "url",
-                              string_param("HTTPS URL of the .bin firmware image to flash."));
-        cJSON *ota_optional = cJSON_CreateObject();
-        cJSON *force_param = cJSON_CreateObject();
-        cJSON_AddStringToObject(force_param, "type", "boolean");
-        cJSON_AddStringToObject(force_param, "description",
-                                "Install even if the image version is not newer.");
-        cJSON_AddItemToObject(ota_optional, "force", force_param);
-        add_command(commands, "device.ota",
-                    "Download a firmware image from `url` and apply it "
-                    "(esp_https_ota), then reboot.",
-                    ota_required, ota_optional);
-    }
-
     cJSON* status_required=cJSON_CreateObject();
     cJSON_AddItemToObject(status_required,"text",string_param("Current activity or status, up to 240 UTF-8 bytes. Use plain ASCII for this pixel font."));
     add_command(commands,"pocket.set_status","Update the caption below the character. The character remains visible. Send meaningful updates; the device batches screen refreshes.",status_required,nullptr);
@@ -1113,14 +1096,9 @@ static char *build_register_json(void) {
     return json;
 }
 
-// ---- OTA callback ----------------------------------------------------------
+// ---- Results of commands ----------------------------------------------------
 
-struct ota_ctx {
-    noise_ctrl_session_generation_t session_generation;
-    char request_id[64];
-};
-
-// Queued result from OTA or other async operations.
+// Queues the result of a command, which may come from another task.
 static void queue_result(noise_ctrl_session_generation_t session_generation,
                          const char *request_id, cJSON *result) {
     if (!session_generation || !s_result_q || !request_id) {
@@ -1140,45 +1118,6 @@ static void queue_result(noise_ctrl_session_generation_t session_generation,
         cJSON_Delete(result);
         ESP_LOGW(TAG, "result queue full, dropping result for %s", request_id);
     }
-}
-
-static void noise_ota_status(const ota_event_t *ev, void *user) {
-    auto *ctx = static_cast<ota_ctx *>(user);
-    cJSON *result = cJSON_CreateObject();
-
-    switch (ev->result) {
-        case OTA_RESULT_APPLIED: {
-            cJSON_AddBoolToObject(result, "ok", true);
-            char payload[192];
-            snprintf(payload, sizeof(payload),
-                     "{\"status\":\"applied\",\"version\":\"%s\",\"rebooting\":true}",
-                     ev->new_version ? ev->new_version : "");
-            cJSON_AddStringToObject(result, "payload_json", payload);
-            break;
-        }
-        case OTA_RESULT_SKIPPED: {
-            cJSON_AddBoolToObject(result, "ok", true);
-            char payload[192];
-            snprintf(payload, sizeof(payload),
-                     "{\"status\":\"skipped\",\"version\":\"%s\",\"running\":\"%s\"}",
-                     ev->new_version ? ev->new_version : "",
-                     ev->running_version ? ev->running_version : "");
-            cJSON_AddStringToObject(result, "payload_json", payload);
-            break;
-        }
-        default: {
-            cJSON_AddBoolToObject(result, "ok", false);
-            cJSON *error = cJSON_CreateObject();
-            cJSON_AddStringToObject(error, "code", "ota_failed");
-            cJSON_AddStringToObject(error, "message",
-                                    ev->detail ? ev->detail : "ota failed");
-            cJSON_AddItemToObject(result, "error", error);
-            break;
-        }
-    }
-
-    queue_result(ctx->session_generation, ctx->request_id, result);
-    free(ctx);
 }
 
 // ---- Inbound message dispatch -----------------------------------------------
@@ -1231,6 +1170,20 @@ static void send_device_health(
     queue_result(session_generation, request_id, result);
 }
 
+// A remote update would overwrite CrossPoint in the other slot, so it is always skipped.
+static void refuse_remote_update(
+    noise_ctrl_session_generation_t session_generation,
+    const char *request_id) {
+    char payload[192];
+    snprintf(payload, sizeof(payload),
+             "{\"status\":\"skipped\",\"version\":\"\",\"running\":\"%s\"}",
+             esp_app_get_description()->version);
+    cJSON *result = cJSON_CreateObject();
+    cJSON_AddBoolToObject(result, "ok", true);
+    cJSON_AddStringToObject(result, "payload_json", payload);
+    queue_result(session_generation, request_id, result);
+}
+
 static void handle_invoke_request(
     const char *data, size_t len,
     noise_ctrl_session_generation_t session_generation) {
@@ -1274,36 +1227,7 @@ static void handle_invoke_request(
     ESP_LOGI(TAG, "invoke request: command=%s", command);
 
     if (strcmp(command, "device.ota") == 0) {
-        cJSON *url = cmd_params ? cJSON_GetObjectItem(cmd_params, "url") : nullptr;
-        cJSON *force = cmd_params ? cJSON_GetObjectItem(cmd_params, "force") : nullptr;
-        if (cJSON_IsString(url) && url->valuestring && url->valuestring[0]) {
-            auto *ctx = static_cast<ota_ctx *>(malloc(sizeof(ota_ctx)));
-            if (ctx) {
-                ctx->session_generation = session_generation;
-                strncpy(ctx->request_id, request_id, sizeof(ctx->request_id) - 1);
-                ctx->request_id[sizeof(ctx->request_id) - 1] = '\0';
-                ota_start(url->valuestring, cJSON_IsTrue(force),
-                          noise_ota_status, ctx);
-            } else {
-                cJSON *result = cJSON_CreateObject();
-                cJSON_AddBoolToObject(result, "ok", false);
-                cJSON *error = cJSON_CreateObject();
-                cJSON_AddStringToObject(error, "code", "out_of_memory");
-                cJSON_AddStringToObject(error, "message",
-                                        "failed to allocate OTA context");
-                cJSON_AddItemToObject(result, "error", error);
-                queue_result(session_generation, request_id, result);
-            }
-        } else {
-            cJSON *result = cJSON_CreateObject();
-            cJSON_AddBoolToObject(result, "ok", false);
-            cJSON *error = cJSON_CreateObject();
-            cJSON_AddStringToObject(error, "code", "invalid_params");
-            cJSON_AddStringToObject(error, "message",
-                                    "device.ota requires a non-empty url");
-            cJSON_AddItemToObject(result, "error", error);
-            queue_result(session_generation, request_id, result);
-        }
+        refuse_remote_update(session_generation, request_id);
     } else if (strcmp(command, "device.health") == 0) {
         send_device_health(session_generation, request_id);
     } else if (s_command_cb) {

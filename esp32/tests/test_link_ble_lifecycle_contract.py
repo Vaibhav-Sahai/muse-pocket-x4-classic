@@ -315,43 +315,26 @@ int main(void) {
         self.assertIn("link_pairing_plaintext_setup_blocked()", dispatch)
         self.assertIn('ble_server_send_status("error_encryption_required")', dispatch)
 
-    def test_encrypted_provision_accepts_credentials_before_optional_ota_and_skips_vm_on_ota(self) -> None:
+    def test_encrypted_provision_accepts_credentials_before_connecting(self) -> None:
         app = APP_C.read_text()
         ble = BLE_SERVER_C.read_text()
         header = (ROOT / "main" / "ble_server.h").read_text()
 
         self.assertIn("typedef void (*ble_provision_cb)(const char *ssid, const char *password,", header)
-        self.assertIn("const char *ota_url,", header)
-        self.assertIn("bool ota_force", header)
 
         provision = _function_body(app, "static void on_provision(")
-        self.assertIn("const char *ota_url", app)
-        # 565462d deliberately moved OTA after credential acceptance: persist
-        # tokens before the OTA reboot so the device auto-connects afterward
-        # without requiring a second BLE pairing.
         credentials = "accept_pairing_credentials(access_token, refresh_token, username)"
-        ota = "start_wifi_join_ota_if_requested(ota_url, ota_force, session_generation)"
         self.assertLess(
             provision.index('setup_stage_set("auth")'),
             provision.index(credentials),
         )
-        self.assertLess(provision.index(credentials), provision.index(ota))
-        # A started OTA short-circuits VM connection while it updates/reboots.
         self.assertLess(
-            provision.index(ota),
+            provision.index(credentials),
             provision.index('setup_stage_set("vm")'),
-        )
-        self.assertRegex(
-            provision,
-            r"if \(start_wifi_join_ota_if_requested\(ota_url, ota_force, session_generation\)\)\s*"
-            r"\{\s*goto done;\s*\}",
         )
 
         dispatch = _function_body(ble, "static void dispatch_command_ex(")
         self.assertIn('decrypted && strcmp(act, "provision_v2") == 0', dispatch)
-        self.assertIn("const char *ota_url = optional_ota_url(root)", dispatch)
-        self.assertIn("a->ota_url = dup_str(ota_url)", dispatch)
-        self.assertIn("a->ota_force = optional_ota_force(root)", dispatch)
 
         # Incomplete setup is handled by the normal boot path, so no dedicated
         # reopen-after-reboot flag is needed.

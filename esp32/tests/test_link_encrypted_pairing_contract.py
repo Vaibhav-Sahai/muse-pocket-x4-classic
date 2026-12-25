@@ -414,7 +414,7 @@ class LinkEncryptedPairingContractTest(unittest.TestCase):
         self.assertIn('decrypted && strcmp(act, "device.ota") == 0', ota_block)
         self.assertNotIn("verify_client_proof_or_reset", ota_block)
         self.assertNotIn("client_proof", ota_block)
-        self.assertIn('xTaskCreate(ble_ota_task, "ble_ota"', ota_block)
+        self.assertIn('ble_server_send_status("ota_skipped")', ota_block)
         self.assertNotIn("verify_client_proof_or_reset", unpair_block)
         self.assertNotIn("client_proof", unpair_block)
         self.assertIn('xTaskCreate(unpair_task, "unpair"', unpair_block)

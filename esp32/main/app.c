@@ -52,7 +52,6 @@
 #include "led_status.h"
 #include "pocket/pocket.h"
 #include "button.h"
-#include "ota.h"
 #include "link_pairing.h"
 
 static const char *TAG = "link.app";
@@ -81,10 +80,8 @@ static const char *HEARTBEAT_TAG = "link.heartbeat";
 #define PAIRING_CONFIRM_WINDOW_MS   (60 * 1000)
 #define PAIRING_CONFIRMED_IDLE_TIMEOUT_MS (120 * 1000)
 
-// OTA rollback: how long a freshly-installed (PENDING_VERIFY) image has to
-// reach the authenticated control WebSocket before the bootloader reverts it.
-// The control WS is the recovery channel — if a new image can't reach it,
-// no future device.ota could repair the device, so rolling back is correct.
+// How long a newly installed (PENDING_VERIFY) image has to pass the check in
+// ota_verify_task before it is rolled back.
 #define OTA_VERIFY_TIMEOUT_US (300LL * 1000000LL)
 
 // Ownership-neutral gate for operations that can replace or erase setup state.
@@ -1015,39 +1012,10 @@ static void schedule_vm_auth_refresh(void) {
 
 // ---- BLE callbacks ---------------------------------------------------------
 
-static void ble_ota_status(const ota_event_t *ev, void *user);
-
-static bool start_wifi_join_ota_if_requested(const char *url, bool force,
-                                             uint32_t session_generation) {
-    // A client-supplied update must not interrupt setup when OTA is disabled.
-    if (!ota_is_enabled()) return false;
-    if (!url || !*url) return false;
-    if (!wifi_mgr_is_connected()) {
-        if (session_generation != 0) {
-            ble_server_send_pairing_status("ota_wifi_required", session_generation);
-        } else {
-            ble_server_send_status("ota_wifi_required");
-        }
-        return true;
-    }
-
-    ESP_LOGI(TAG, "BLE WiFi-join OTA requested (force=%d)", force);
-    if (session_generation != 0) {
-        ble_server_send_pairing_status("ota_starting", session_generation);
-        if (!require_provisioning_pairing_session(session_generation)) return true;
-    } else {
-        ble_server_send_status("ota_starting");
-    }
-    ota_start(url, force, ble_ota_status, (void *)(uintptr_t)session_generation);
-    return true;
-}
-
 static void on_provision(const char *ssid, const char *password,
                          const char *access_token,
                          const char *refresh_token,
                          const char *username,
-                         const char *ota_url,
-                         bool ota_force,
                          const char *api_url,
                          const char *api_url_v2,
                          const char *noise_host,
@@ -1098,11 +1066,6 @@ static void on_provision(const char *ssid, const char *password,
     setup_stage_set("auth");
     if (!accept_pairing_credentials(access_token, refresh_token, username)) {
         setup_fail_for_session("auth", "auth_failed", session_generation);
-        goto done;
-    }
-
-    if (!require_provisioning_pairing_session(session_generation)) goto done;
-    if (start_wifi_join_ota_if_requested(ota_url, ota_force, session_generation)) {
         goto done;
     }
 
@@ -1323,54 +1286,6 @@ static void on_get_device_info(void) {
         free(json);
     }
 }
-
-static void ble_ota_status(const ota_event_t *ev, void *user) {
-    uint32_t session_generation = (uint32_t)(uintptr_t)user;
-    const char *status;
-    switch (ev->result) {
-        case OTA_RESULT_APPLIED:
-            status = "ota_applied";
-            break;
-        case OTA_RESULT_SKIPPED:
-            status = "ota_skipped";
-            break;
-        case OTA_RESULT_FAILED:
-        default:
-            status = "ota_failed";
-            break;
-    }
-    if (session_generation != 0) {
-        ble_server_send_pairing_status(status, session_generation);
-    } else {
-        ble_server_send_status(status);
-    }
-    setup_window_lock_take();
-    if (session_generation == 0 || link_pairing_session_is_current(session_generation)) {
-        if (ev->result != OTA_RESULT_APPLIED && ev->result != OTA_RESULT_SKIPPED) {
-            led_status_set_state(LED_STATE_ERROR);
-        }
-    }
-    setup_window_lock_give();
-}
-
-static void on_ble_ota(const char *url, bool force) {
-    if (!ota_is_enabled()) {
-        ble_server_send_status("ota_skipped");
-        return;
-    }
-    if (!url || !*url) {
-        ble_server_send_status("error_missing_url");
-        return;
-    }
-    if (!wifi_mgr_is_connected()) {
-        ble_server_send_status("ota_wifi_required");
-        return;
-    }
-    ESP_LOGI(TAG, "BLE OTA requested (force=%d)", force);
-    ble_server_send_status("ota_starting");
-    ota_start(url, force, ble_ota_status, NULL);
-}
-
 
 // ---- Image download ----------------------------------------------------------
 
@@ -1812,7 +1727,6 @@ static void start_ble_setup_server_if_needed(void) {
     ble_callbacks_t cb = {
         .on_provision = on_provision,
         .on_wifi_scan = on_wifi_scan,
-        .on_ota = on_ble_ota,
         .on_unpair = on_unpair,
         .on_get_device_info = on_get_device_info,
         .on_client_connected = on_client_connected,

@@ -23,7 +23,6 @@ set(GADGET_SRCS
     "config_store.c"
     "vm_api.c"
     "stack_monitor.c"
-    "ota.c"
     "image_fetch.c"
     "../avatar/happy_anim.c"
     "pixel_font.c"

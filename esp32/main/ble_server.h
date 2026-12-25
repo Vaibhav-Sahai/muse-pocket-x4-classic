@@ -23,19 +23,15 @@ typedef void (*ble_provision_cb)(const char *ssid, const char *password,
                                  const char *access_token,
                                  const char *refresh_token,
                                  const char *username,
-                                 const char *ota_url,
-                                 bool ota_force,
                                  const char *api_url,
                                  const char *api_url_v2,
                                  const char *noise_host,
                                  uint32_t session_generation);
-typedef void (*ble_ota_cb)(const char *url, bool force);
 typedef void (*ble_simple_cb)(void);
 
 typedef struct {
     ble_provision_cb on_provision;
     ble_simple_cb    on_wifi_scan;
-    ble_ota_cb       on_ota;
     ble_simple_cb    on_unpair;
     ble_simple_cb    on_get_device_info;
     ble_simple_cb    on_client_connected;

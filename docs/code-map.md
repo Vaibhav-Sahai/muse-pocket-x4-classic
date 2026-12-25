@@ -37,15 +37,14 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | File | Lines | Job |
 | --- | --- | --- |
 | `main.c` | 27 | Entry point: recovery check, then the app |
-| `app.c`, `.h` | 2277 | Start order, setup flow, saved Wi-Fi, running the commands Muse calls (`on_ws_command`), boot confirmation |
-| `ota.c`, `.h` | 88 | Remote update stub; always reports disabled |
+| `app.c`, `.h` | 2193 | Start order, setup flow, saved Wi-Fi, running the commands Muse calls (`on_ws_command`), boot confirmation |
 | `stack_monitor.c`, `.h` | 80 | Logs how much stack each task has left |
 
 ### Setup and pairing over Bluetooth
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `ble_server.c`, `.h` | 1109 | Bluetooth service; receives the phone's messages and sends replies |
+| `ble_server.c`, `.h` | 1029 | Bluetooth service; receives the phone's messages and sends replies |
 | `link_pairing.c`, `.h` | 938 | Pairing handshake, session keys, button confirmation |
 | `pairing_transcript.c`, `.h` | 113 | Builds the pairing transcript both sides must agree on |
 | `identity.c`, `.h` | 98 | Device id, Bluetooth name, SDK token lookup |
@@ -63,7 +62,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `noise_control.cpp`, `.h` | 2123 | The live connection: connect, register commands, receive calls, send caption requests |
+| `noise_control.cpp`, `.h` | 2081 | The live connection: connect, register commands, receive calls, send caption requests |
 | `vm_api.c`, `.h` | 600 | HTTPS calls: device tokens and the list of Muse VMs |
 | `vm_connect.h` | 79 | Builds the connection parameters |
 | `noise_upgrade.h` | 157 | WebSocket upgrade helper |
