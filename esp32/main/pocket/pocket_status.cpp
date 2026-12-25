@@ -26,7 +26,7 @@ uint8_t *canvas, *avatar, *frame, *shown;
 bool custom_avatar = false, settings_open = false, left_handed = false, sleeping = false;
 bool recovery = false, force_full = true, new_words = false;
 int selected_row = 0, cadence = 5, battery = -1;
-int64_t last_status_us = 0, last_draw_us = 0;
+int64_t last_status_us = 0, last_draw_us = 0, last_used_us = 0;
 led_state_t state = LED_STATE_BOOT;
 char title[64] = "Muse Pocket", status[241] = "Pair with Muse to get started";
 char app_text[241] = ""; // a quote or older caption shown in place of the status, "" = none
@@ -228,7 +228,7 @@ extern "C" void pocket_set_status(const char *value) {
         new_words = true;
         snprintf(status, sizeof(status), "%s", value ? value : "");
         app_text[0] = 0; // new words show at once, also over a quote or an older caption
-        last_status_us = esp_timer_get_time();
+        last_status_us = last_used_us = esp_timer_get_time();
         pocket_caption_history_push(&caption_history, status);
         history_age = 0;
         caption_updated_us = last_status_us;
@@ -369,6 +369,7 @@ extern "C" bool pocket_image_complete(void) {
         custom_avatar = true;
         loading = false;
         force_full = true;
+        last_used_us = esp_timer_get_time();
     });
     return await_frame(request_frame());
 }

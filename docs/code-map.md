@@ -75,9 +75,9 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 205 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 336 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 392 | Reads the buttons and decides what each press does on the screen |
+| `pocket_ui.h` | 217 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 375 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 452 | Reads the buttons and decides what each press does on the screen |
 | `pocket_actions.cpp` | 266 | What the presses do: toasts, quotes, captions, opening apps |
 | `pocket_screens.cpp` | 189 | What each screen shows |
 | `pocket_draw.cpp` | 201 | Drawing helpers: text, rectangles, art, icons, the button bar |
@@ -199,6 +199,7 @@ Image, `display.draw_url`:
 | The Wi-Fi screen | `pocket_screens.cpp: compose_wifi` and `compose_setup_wifi`. What it does: `app.c: wifi_request_task` |
 | The phone page for a new network | `wifi_setup.c: send_form` |
 | How often it looks for Wi-Fi after a drop | `wifi_watch.h`. What it does then: `app.c: look_for_wifi` |
+| When it goes to sleep by itself | `IDLE_SLEEP_US` in `pocket_ui.h`. What keeps it awake: `pocket_buttons.cpp: idle_too_long` |
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |
 | Pomodoro lengths | `pocket_pomodoro.h` |
@@ -229,7 +230,7 @@ The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the messa
 | Who | What it does on screen |
 | --- | --- |
 | `render_task` | Draws. After startup, only this task talks to the panel |
-| `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast and battery timers |
+| `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast, battery and sleep timers |
 | Main task (`app_run`) and the phone setup tasks | Set connection state. The main task also updates the Wi-Fi screen after joining a network by itself |
 | Wi-Fi request task (`wifi_request_task`), one at a time | Shows the Wi-Fi screen's list and progress, and sets connection state |
 | Muse connection task (`noise_ctrl_task`) | Sets connection state, name and caption |

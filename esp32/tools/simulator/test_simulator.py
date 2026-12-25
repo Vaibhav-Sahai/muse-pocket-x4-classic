@@ -204,6 +204,37 @@ class Buttons(Simulated):
         self.assertEqual(reader.state()["connection"], "Connected to Muse")
         self.assert_clean(reader)
 
+    def test_sleeps_when_unused(self):
+        reader = self.ready()
+        reader.press("confirm")
+        reader.run(280)
+        self.assertFalse(reader.state()["asleep"])
+        reader.press("back") # a press starts the 5 minutes again
+        reader.run(280)
+        self.assertFalse(reader.state()["asleep"])
+        reader.caption("Still here") # and so does Muse
+        reader.run(280)
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(40)
+        self.assertTrue(reader.state()["asleep"])
+        reader.press("power", wait=20)
+        self.assertEqual(reader.state()["connection"], "Connected to Muse")
+        self.assert_clean(reader)
+
+    def test_a_running_pomodoro_keeps_it_awake(self):
+        reader = self.ready()
+        reader.press("confirm")
+        move_to(reader, 5)
+        reader.press("confirm")
+        reader.press("confirm")
+        reader.run(24 * 60)
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(60 + 280) # until it ends, and most of the 5 minutes after that
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(40)
+        self.assertTrue(reader.state()["asleep"])
+        self.assert_clean(reader)
+
     def test_hold_back_returns_to_crosspoint(self):
         reader = self.ready()
         reader.press("back", seconds=3.5)

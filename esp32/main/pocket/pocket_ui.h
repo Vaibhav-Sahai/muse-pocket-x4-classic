@@ -60,6 +60,7 @@ constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a message stays
 constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
 constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
 constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
+constexpr int64_t IDLE_SLEEP_US = 5 * MINUTE_US;     // unused for this long: sleep
 constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw
 
 // Where the buttons are, in canvas pixels: the middle of each bottom button from the left
@@ -108,6 +109,7 @@ extern int selected_row, cadence, battery;
 constexpr int cadences[] = {2, 5, 15, 30}; // the choices for `cadence`, in seconds
 constexpr int CADENCES = 4;
 extern int64_t last_status_us, last_draw_us;
+extern int64_t last_used_us; // the last button press, or caption or picture from Muse
 extern led_state_t state;
 extern char title[64], status[241], app_text[241];
 extern char toast[64];
