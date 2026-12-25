@@ -13,6 +13,8 @@ import warnings
 MARKER = b"MUSE_POCKET_TOKEN_SLOT_V1"
 SLOT_SIZE = 128
 SLOT = MARKER + bytes(SLOT_SIZE - len(MARKER))
+TOKEN = re.compile(r"mgst_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
+TOKEN_NAME = "MUSE_SDK_TOKEN" # its name in a --token-file
 
 
 def image_layout(data):
@@ -49,7 +51,7 @@ def image_layout(data):
 
 def package(data, token):
     """Patch one reserved field, preserving the app geometry and every header."""
-    if not re.fullmatch(r"mgst_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]", token):
+    if not TOKEN.fullmatch(token):
         raise ValueError("Not a canonical Muse SDK token")
     segments, checksum_offset, digest_offset = image_layout(data)
     if data.count(SLOT) != 1:
@@ -70,23 +72,72 @@ def package(data, token):
     return bytes(out)
 
 
+def ask_token():
+    """Ask at a hidden prompt until the answer looks like a token."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            while True:
+                token = getpass.getpass("Paste your Muse SDK token (hidden): ").strip()
+                if TOKEN.fullmatch(token):
+                    return token
+                print("That is not a whole Muse SDK token: mgst_ and 43 more characters. "
+                      "Try again, or press Ctrl-C to stop.")
+    except (getpass.GetPassWarning, EOFError):
+        raise SystemExit("A private terminal is required; for a pipe use --token-stdin") from None
+
+
+def saved_token(path):
+    """The token in a file of NAME=value lines, or None if it has none."""
+    if not path.exists():
+        return None
+    for line in path.read_text().splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == TOKEN_NAME and value.strip():
+            return value.strip().strip("'\"")
+    return None
+
+
+def offer_to_save(path, token):
+    try:
+        answer = input(f"Remember it in {path}, unencrypted, so you are not asked again? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        return
+    # Keep whatever else is in the file, and let only this user read it.
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "r+") as file:
+        os.fchmod(file.fileno(), 0o600)
+        before = file.read()
+        file.write(("\n" if before and not before.endswith("\n") else "")
+                   + f"{TOKEN_NAME}={token}\n")
+    print(f"Saved. To use another token, edit or delete {path}.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--token-stdin", action="store_true",
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--token-stdin", action="store_true",
                         help="Read the SDK token from standard input instead of a hidden prompt")
+    source.add_argument("--token-file", type=Path, metavar="FILE",
+                        help=f"Use the {TOKEN_NAME}=... line in FILE. If there is none, ask, "
+                             "and offer to save the answer there")
     args = parser.parse_args()
-    # Never put the token in command arguments, environment files or build config.
+    # Never put the token in command arguments, environment variables or build config.
     if args.token_stdin:
         token = sys.stdin.read().strip()
+    elif args.token_file and (token := saved_token(args.token_file)):
+        print(f"Using the Muse SDK token saved in {args.token_file}.")
+        if not TOKEN.fullmatch(token):
+            raise SystemExit(f"{TOKEN_NAME} in {args.token_file} is not a whole Muse SDK token. "
+                             "Correct it, or delete that line to be asked again.")
     else:
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", getpass.GetPassWarning)
-                token = getpass.getpass("Muse SDK token (hidden): ").strip()
-        except (getpass.GetPassWarning, EOFError):
-            raise SystemExit("A private terminal is required; for a pipe use --token-stdin") from None
+        token = ask_token()
+        if args.token_file:
+            offer_to_save(args.token_file, token)
     try:
         private = package(args.input.read_bytes(), token)
     except ValueError as error:

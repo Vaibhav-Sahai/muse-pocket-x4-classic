@@ -34,18 +34,20 @@ Read [README.md](README.md), then the guide relevant to the task:
 | `esp32/main/image_fetch.c` | Image download and staged completion |
 | `esp32/components/xteink_epd` | Native ESP-IDF compatibility and FreeInk panel drivers |
 | `esp32/sdkconfig.defaults` | X4 Classic build settings |
+| `build.sh` | The one command for users: build in Docker or ESP-IDF, then add the token |
 | `esp32/tools/pocket` | Build helper, private packager and focused tests |
 | `esp32/tools/simulator` | Runs the Pocket code on a computer; its results are not evidence about a real panel |
 
 ## Boundaries that matter
 
 - Build with **ESP-IDF 6.0.1**, target **esp32s3**, and the settings in
-  `esp32/sdkconfig.defaults`, using `esp32/tools/pocket/build-classic.sh`. A plain
-  `idf.py build` without that script is not a supported build. The
-  [build guide](docs/build.md#2-get-the-source-and-build) says why.
+  `esp32/sdkconfig.defaults`, using `./build.sh`, or `esp32/tools/pocket/build-classic.sh`,
+  which it runs. A plain `idf.py build` without that script is not a supported build. The
+  [build guide](docs/build.md#the-two-steps-separately) says why.
 - Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
   addresses into source, docs, logs or command arguments. Let the user enter
-  their own SDK token through the packager's hidden prompt or trusted stdin.
+  their own SDK token through the packager's hidden prompt or trusted stdin. It saves
+  the token in the ignored `.env` only if the user says yes; do not read or print that file.
 - Packaged `.bin` files contain credentials. Keep them local. Source and normal
   builds stay uncredentialed; do not publish generated config or build folders.
 - **Never use `idf.py flash`, a merged image or full-flash arguments on this
@@ -86,7 +88,7 @@ Do not claim the panel variant or physical behavior from compilation alone.
 
 ## Verification
 
-Run the build helper (`esp32/tools/pocket/build-classic.sh`) and the focused tests described in
+Run `./build.sh --no-token` and the focused tests described in
 [CONTRIBUTING.md](CONTRIBUTING.md). Changes to shared SDK protocol or display
 code also need relevant SDK host tests. `tools/check_public_tree.py` scans tracked
 files and Git history for credential and artifact hazards without printing

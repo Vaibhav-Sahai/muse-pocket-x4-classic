@@ -21,9 +21,8 @@ This directory contains Muse Pocket's ESP32-S3 firmware and the retained
 components of the Muse Gadget SDK. Start with the repository's
 [README](../README.md), which lists the guides.
 
-The [build guide](../docs/build.md) covers the toolchain, the build script and
-adding your own token. The script creates an uncredentialed application image
-and never flashes a reader.
+The [build guide](../docs/build.md) covers `./build.sh`, which builds the firmware and
+adds your own token to a private copy. It never flashes a reader.
 
 Install only the private application image you package yourself, through
 CrossPoint 2.0.0 x4c's SD-card firmware updater. **Never use `idf.py flash`, a merged image or
