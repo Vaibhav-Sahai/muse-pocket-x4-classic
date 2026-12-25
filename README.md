@@ -12,6 +12,7 @@ into a small companion that shows your Muse's character and what it is doing rig
 
 - **See what your Muse is up to** without picking up your phone. It draws itself and writes its own status.
 - **Ask it from the reader** for a status, the weather or a brief of your day.
+- **Take it out with you.** Save your home Wi-Fi and your phone's hotspot, and it switches when one drops.
 - **Use it offline too:** reading quotes and a Pomodoro timer.
 - **Keep your reader.** CrossPoint stays installed; hold Back for 3 seconds to return to it.
 - **Hack on it without a reader.** The simulator runs the real screen code in your browser.
@@ -34,6 +35,7 @@ esp32/tools/simulator/run.py
 **Jump to:** [Simulator](#try-it-in-the-simulator) ·
 [Install](#put-it-on-your-reader) ·
 [Buttons](#buttons) ·
+[Wi-Fi and sleep](#wi-fi-and-sleep) ·
 [Develop](#change-the-code) ·
 [Tested on](#what-has-been-tested) ·
 [Legal](#legal)
@@ -101,6 +103,22 @@ not start, hold **Side Right** while turning the reader on to return to CrossPoi
 [usage guide](docs/usage.md) has every button, setting and Muse command, and
 [troubleshooting](docs/usage.md#troubleshooting).
 
+## Wi-Fi and sleep
+
+Press **Back** on the main screen for Settings.
+
+- **Add a network or hotspot:** once the reader is paired, choose **Wi-Fi → Add a network**.
+  The reader shows a Wi-Fi name and password. Join it with your phone and enter the new
+  network on the page that opens. For your phone's own hotspot, turn the hotspot on after that.
+- **Switching is automatic:** when the Wi-Fi drops, the reader looks for the other saved
+  networks. It holds up to 8, on 2.4 GHz only.
+- **It sleeps after 5 minutes** without a button press or anything new from Muse, even while
+  charging. Tap **Power** to wake it. While it sleeps, new captions do not show.
+- **To keep it on,** for example on your desk, set **Auto sleep** to off.
+
+More about [Wi-Fi and hotspots](docs/usage.md#wi-fi-and-phone-hotspots) and
+[sleep](docs/usage.md#sleep).
+
 ## Change the code
 
 The firmware is C and C++ on ESP-IDF 6.0.1, for the reader's ESP32-S3.
@@ -126,7 +144,8 @@ the [local checks](CONTRIBUTING.md#local-checks) before you open a pull request.
 ## What has been tested
 
 One physical X4 Classic, installed through CrossPoint 2.0.0 x4c: starting, pairing, the
-character and captions, and the battery level.
+character and captions, and the battery level. Adding and switching Wi-Fi networks and auto
+sleep are newer, and have only been tested in the simulator and automated tests so far.
 
 The reader comes with one of three display panels (SSD1677, UC8179 or UC8279). All three
 have drivers here, but we do not know which one that reader had, so none is confirmed.
