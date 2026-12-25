@@ -1,5 +1,12 @@
 Muse Pocket
 
+Based on Muse Pocket for the Xteink X4 Pro, by viticci:
+https://github.com/viticci/muse-pocket
+Commit: 5e894e32b6575f342165848747ec3a79ad09ba96
+Licensed under the Apache License, Version 2.0; see LICENSE.
+This version is modified to run on the X4 Classic instead. The pairing
+screenshots in docs/install.md also come from that project.
+
 Contains a modified ESP32 source snapshot of Muse Gadget SDK:
 https://github.com/facebookincubator/muse-gadget-sdk
 Upstream commit: 7e7123e2815d3e7e3c0f2ca330f576290ae6a6a9
