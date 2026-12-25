@@ -104,6 +104,12 @@ be paired first; pairing saves the first network.
 
 While it is adding or joining, Back stops that, and the reader is not connected to Muse.
 
+**When Wi-Fi drops**, or none is found at startup, the reader looks for any saved network and
+joins one in range, the last one used first. It first looks after about 15 seconds, then less often, down to every
+2 minutes. So with your hotspot saved, turning it on is enough. The reader stays on a
+network until it drops: to go back to home Wi-Fi sooner, turn the hotspot off or pick the
+network in **Settings > Wi-Fi**.
+
 **Your phone's own hotspot:**
 
 1. Choose **Add a network** and enter the hotspot's name and password on the page. The name
@@ -212,7 +218,8 @@ must execute the display commands and decide when its activity has changed.
   Check the Muse connection and wait for reconnect.
 - **Caption stopped changing:** the Muse must send a new status command. It is
   not a timer that invents new activities.
-- **Reconnecting:** check the network in **Settings > Wi-Fi** and the Muse service. Your
+- **Reconnecting:** the reader keeps trying by itself. If it goes on, check the network in
+  **Settings > Wi-Fi** and the Muse service. Your
   previous image and caption remain visible during ordinary reconnects.
 - **CrossPoint not verified:** follow the [recovery guide](install.md); do not
   weaken the pinned-image check to make the warning disappear.

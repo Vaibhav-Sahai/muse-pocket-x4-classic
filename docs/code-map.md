@@ -59,6 +59,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | `wifi_known.c`, `.h` | 356 | Remembers up to 8 networks |
 | `wifi_setup.c`, `.h` | 321 | The reader's own Wi-Fi and the phone page that adds a network |
 | `wifi_setup_page.c`, `.h` | 163 | Reads that page's form and answers its name lookups. No ESP-IDF calls, so it is tested on a computer |
+| `wifi_watch.h` | 35 | When to look for a saved network while there is no Wi-Fi |
 
 ### Connection to Muse, commands and images
 
@@ -197,6 +198,7 @@ Image, `display.draw_url`:
 | What a settings row does | `pocket_actions.cpp: activate_settings_row` |
 | The Wi-Fi screen | `pocket_screens.cpp: compose_wifi` and `compose_setup_wifi`. What it does: `app.c: wifi_request_task` |
 | The phone page for a new network | `wifi_setup.c: send_form` |
+| How often it looks for Wi-Fi after a drop | `wifi_watch.h`. What it does then: `app.c: look_for_wifi` |
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |
 | Pomodoro lengths | `pocket_pomodoro.h` |
@@ -228,7 +230,7 @@ The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the messa
 | --- | --- |
 | `render_task` | Draws. After startup, only this task talks to the panel |
 | `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast and battery timers |
-| Main task (`app_run`) and the phone setup tasks | Set connection state |
+| Main task (`app_run`) and the phone setup tasks | Set connection state. The main task also updates the Wi-Fi screen after joining a network by itself |
 | Wi-Fi request task (`wifi_request_task`), one at a time | Shows the Wi-Fi screen's list and progress, and sets connection state |
 | Muse connection task (`noise_ctrl_task`) | Sets connection state, name and caption |
 | Image task (`fetch_task`) | Delivers a new character |

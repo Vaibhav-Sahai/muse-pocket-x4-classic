@@ -44,6 +44,7 @@
 #include "wifi_known.h"
 #include "wifi_setup.h"
 #include "wifi_setup_page.h"
+#include "wifi_watch.h"
 #include "customer_product_info.h"
 #include "ble_server.h"
 #include "factory_test.h"
@@ -2162,6 +2163,34 @@ void pocket_wifi_stop(void) {
     atomic_store(&s_wifi_stop, true);
 }
 
+// ---- Without Wi-Fi ----------------------------------------------------------
+
+// The heartbeat calls this. After a while without Wi-Fi, joins any saved network in range,
+// such as a phone's hotspot. wifi_mgr's own retries only ever try the network it lost.
+static void look_for_wifi(void) {
+    static wifi_watch_t watch;
+    if (CONFIG_HOMEHUB_WIFI_SSID[0] || !config_setup_complete() || !config_is_provisioned()) return;
+    if (!wifi_watch_due(&watch, wifi_mgr_is_connected(), esp_timer_get_time())) return;
+    if (!operation_gate_take(0, "wifi search")) return; // still due at the next heartbeat
+
+    char joined[WIFI_KNOWN_SSID_MAX + 1];
+    app_wifi_join_t result = join_saved_networks(WIFI_REJOIN_TIMEOUT_MS, JOIN_ANY, true, joined);
+    if (result == APP_WIFI_JOINED) {
+        note_wifi_joined(joined);
+        connect_muse_with_gate_held();
+        // The Wi-Fi screen may be open. If a request has the view, it shows this itself.
+        if (!atomic_exchange(&s_wifi_busy, true)) {
+            wifi_view_reload();
+            wifi_view_show(POCKET_WIFI_IDLE, "");
+            atomic_store(&s_wifi_busy, false);
+        }
+    } else if (result == APP_WIFI_FAILED) {
+        led_status_set_state(LED_STATE_ERROR); // it said "Joining Wi-Fi"
+    }
+    operation_gate_give();
+    wifi_watch_looked(&watch, esp_timer_get_time());
+}
+
 void app_run(void) {
     cJSON_Hooks hooks = { .malloc_fn = psram_malloc, .free_fn = free };
     cJSON_InitHooks(&hooks);
@@ -2407,6 +2436,8 @@ void app_run(void) {
             ensure_access_token_ready_with_gate_held(false, true);
             operation_gate_give();
         }
+
+        look_for_wifi();
 
         size_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         size_t largest_int = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
