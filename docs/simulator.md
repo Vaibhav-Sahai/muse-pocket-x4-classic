@@ -74,8 +74,9 @@ X4 Classic, and a cold panel is slower.
 **These are not simulated:** processor speed, two cores running at once, memory and
 stack limits, power use. Code can work here and still be too slow or too big for the reader.
 
-The button positions in the page are a sketch, not a measured drawing. Nothing here has
-been compared with a physical reader yet, so check a change on one before relying on it.
+The side buttons and Power are at the heights measured for the firmware, to about 5 pixels.
+The rest of the reader's outline is a sketch. Nothing here has been compared with a
+physical reader yet, so check a change on one before relying on it.
 
 ## Tests
 
