@@ -326,7 +326,8 @@ std::string state_json() {
         << ", \"connection\": " << quoted(connection(state))
         << ", \"link\": " << quoted(link_names[link_state]) << ", \"battery\": " << battery
         << ", \"crosspoint_ready\": " << flag(recovery) << ", \"cadence\": " << cadence
-        << ", \"left_handed\": " << flag(left_handed) << ", \"asks\": " << asks
+        << ", \"left_handed\": " << flag(left_handed)
+        << ", \"auto_sleep\": " << flag(auto_sleep) << ", \"asks\": " << asks
         << ", \"setups_opened\": " << setups_opened
         << ", \"last_ask\": " << last_ask << ", \"boot_confirmed\": "
         << flag(pocket_local_boot_ready()) << ", \"warnings\": " << sim::warnings << "}";

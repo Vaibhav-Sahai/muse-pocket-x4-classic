@@ -204,6 +204,52 @@ class Buttons(Simulated):
         self.assertEqual(reader.state()["connection"], "Connected to Muse")
         self.assert_clean(reader)
 
+    def test_sleeps_when_unused(self):
+        reader = self.ready()
+        reader.press("confirm")
+        reader.run(280)
+        self.assertFalse(reader.state()["asleep"])
+        reader.press("back") # a press starts the 5 minutes again
+        reader.run(280)
+        self.assertFalse(reader.state()["asleep"])
+        reader.caption("Still here") # and so does Muse
+        reader.run(280)
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(40)
+        self.assertTrue(reader.state()["asleep"])
+        reader.press("power", wait=20)
+        self.assertEqual(reader.state()["connection"], "Connected to Muse")
+        self.assert_clean(reader)
+
+    def test_auto_sleep_can_be_turned_off(self):
+        reader = self.ready()
+        self.assertTrue(reader.state()["auto_sleep"])
+        for on in (False, True):
+            reader.press("back")
+            move_to(reader, 4)
+            reader.press("confirm")
+            reader.press("back")
+            reader.restart() # it is saved
+            reader.run(20)
+            self.assertEqual(reader.state()["auto_sleep"], on)
+            reader.run(400)
+            self.assertEqual(reader.state()["asleep"], on)
+        self.assert_clean(reader)
+
+    def test_a_running_pomodoro_keeps_it_awake(self):
+        reader = self.ready()
+        reader.press("confirm")
+        move_to(reader, 5)
+        reader.press("confirm")
+        reader.press("confirm")
+        reader.run(24 * 60)
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(60 + 280) # until it ends, and most of the 5 minutes after that
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(40)
+        self.assertTrue(reader.state()["asleep"])
+        self.assert_clean(reader)
+
     def test_hold_back_returns_to_crosspoint(self):
         reader = self.ready()
         reader.press("back", seconds=3.5)
@@ -223,13 +269,13 @@ class Buttons(Simulated):
         self.assertFalse(reader.in_crosspoint)
         self.assertIn("not verified", reader.state()["toast"])
         reader.press("back")
-        move_to(reader, 4)
+        move_to(reader, 5)
         reader.run(5)
         self.assertEqual(button_bar(reader), ("BACK", None, None, None))
         for button in ("confirm", "side_right"):
             reader.press(button, seconds=3.5)
             self.assertFalse(reader.in_crosspoint)
-            self.assertEqual(reader.state()["row"], 4)
+            self.assertEqual(reader.state()["row"], 5)
 
     def test_side_right_held_at_start_returns_to_crosspoint(self):
         reader = self.ready()
@@ -244,7 +290,7 @@ class Buttons(Simulated):
                 reader = self.ready()
                 reader.press("back") # opens Settings
                 reader.press("side_left") # up from the first row is the last one
-                self.assertEqual(reader.state()["row"], 4)
+                self.assertEqual(reader.state()["row"], 5)
                 reader.press("confirm", wait=1) # a tap only explains
                 self.assertIn("Hold for 3 seconds", reader.state()["toast"])
                 reader.press(button, seconds=2)
@@ -365,15 +411,16 @@ class ButtonBar(Simulated):
         "settings, hand": (("back", 1), ("BACK", "CHECK", None, None)),
         "settings, wifi": (("back", 2), ("BACK", "CHECK", None, None)),
         "settings, sleep": (("back", 3), ("BACK", "MOON", None, None)),
-        "settings, return": (("back", 4), ("BACK", "LEAVE", None, None)),
+        "settings, auto sleep": (("back", 4), ("BACK", "CHECK", None, None)),
+        "settings, return": (("back", 5), ("BACK", "LEAVE", None, None)),
         "wifi, in use": (("back", 2, "confirm"), ("BACK", "CHECK", None, None)),
         "wifi, another": (("back", 2, "confirm", 1), ("BACK", "CHECK", None, None)),
         "wifi, add": (("back", 2, "confirm", 2), ("BACK", "PLUS", None, None)),
         "wifi setup": (("back", 2, "confirm", 2, "confirm"), ("BACK", None, None, None)),
     }
-    MENUS = {"apps": len(APPS), "settings, refresh": 5, "settings, hand": 5, "settings, wifi": 5,
-             "settings, sleep": 5, "settings, return": 5, "wifi, in use": 3, "wifi, another": 3,
-             "wifi, add": 3}
+    MENUS = {"apps": len(APPS), "settings, refresh": 6, "settings, hand": 6, "settings, wifi": 6,
+             "settings, sleep": 6, "settings, auto sleep": 6, "settings, return": 6,
+             "wifi, in use": 3, "wifi, another": 3, "wifi, add": 3}
 
     def at(self, steps, left_handed=False):
         reader = self.ready("uc8279") # the quickest panel

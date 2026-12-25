@@ -50,6 +50,7 @@ before resetting the setup.
 | Wi-Fi, a saved network | Back | Check: join; hold to forget | — | — |
 | Wi-Fi, Add a network | Back | Plus: start | — | — |
 | Settings, Sleep | Back | Moon: sleep | — | — |
+| Settings, Auto sleep | Back | Check: change | — | — |
 | Settings, Return to CrossPoint | Back | A way out: hold to leave | — | — |
 | Status, Weather, Brief | Back | Circling arrow: ask again | — | — |
 | Quotes | Back | — | Previous quote | Next quote |
@@ -80,6 +81,7 @@ rows and **Confirm** changes the selected one.
 | Hand | Right or left: which side button is down and, with a long press, Confirm |
 | Wi-Fi | The network in use and the saved ones: join, add or forget one |
 | Sleep | Show a "Sleeping" screen and stop live updates |
+| Auto sleep | On or off: [sleep by itself](#sleep) after 5 minutes without use. It starts on |
 | Return to CrossPoint | Hold Confirm for 3 seconds to return |
 
 Refresh and hand are saved in the separate `muse_pocket` settings area.
@@ -87,6 +89,16 @@ Refresh and hand are saved in the separate `muse_pocket` settings area.
 Holding Back on the main screen also returns to CrossPoint. Both use the same recovery
 check. If CrossPoint is not verified, the row says so and Confirm does nothing on it, and
 holding Back only shows a message.
+
+### Sleep
+
+The reader goes to sleep after 5 minutes without a button press or a new caption or picture
+from Muse. Tap **Power** to wake it; it then reconnects. While it sleeps, Muse cannot reach it
+and new captions do not show.
+
+It stays awake while a Pomodoro is running or paused, while a phone is pairing, and while it
+is adding or joining a network. It does sleep while charging. To keep it on, for example as a display on
+your desk, set **Settings > Auto sleep** to off.
 
 ### Wi-Fi and phone hotspots
 

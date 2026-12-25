@@ -60,6 +60,7 @@ constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a message stays
 constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
 constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
 constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
+constexpr int64_t IDLE_SLEEP_US = 5 * MINUTE_US;     // unused for this long: sleep
 constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw
 
 // Where the buttons are, in canvas pixels: the middle of each bottom button from the left
@@ -67,8 +68,8 @@ constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a reque
 constexpr int BACK_X = 88, CONFIRM_X = 179, LEFT_X = 302, RIGHT_X = 393;
 constexpr int SIDE_Y = 242, POWER_Y = 65;
 
-constexpr int MENU_ROWS = 5, ROW_REFRESH = 0, ROW_HAND = 1, ROW_WIFI = 2, ROW_SLEEP = 3,
-              ROW_RECOVERY = 4;
+constexpr int MENU_ROWS = 6, ROW_REFRESH = 0, ROW_HAND = 1, ROW_WIFI = 2, ROW_SLEEP = 3,
+              ROW_AUTO_SLEEP = 4, ROW_RECOVERY = 5;
 
 enum view_t {
     VIEW_MAIN,
@@ -101,6 +102,7 @@ extern SemaphoreHandle_t lock_, image_done;
 extern TaskHandle_t renderer;
 extern uint8_t *canvas, *avatar, *frame, *shown;
 extern bool custom_avatar, settings_open, left_handed, sleeping;
+extern bool auto_sleep; // a setting: sleep after IDLE_SLEEP_US
 extern bool recovery;
 extern bool force_full; // redraw everything now, with a full refresh
 extern bool new_words;  // the title or status changed: a fast refresh would leave the old one showing
@@ -108,6 +110,7 @@ extern int selected_row, cadence, battery;
 constexpr int cadences[] = {2, 5, 15, 30}; // the choices for `cadence`, in seconds
 constexpr int CADENCES = 4;
 extern int64_t last_status_us, last_draw_us;
+extern int64_t last_used_us; // the last button press, or caption or picture from Muse
 extern led_state_t state;
 extern char title[64], status[241], app_text[241];
 extern char toast[64];

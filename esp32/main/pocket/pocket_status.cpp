@@ -24,9 +24,10 @@ SemaphoreHandle_t lock_, image_done;
 TaskHandle_t renderer;
 uint8_t *canvas, *avatar, *frame, *shown;
 bool custom_avatar = false, settings_open = false, left_handed = false, sleeping = false;
+bool auto_sleep = true;
 bool recovery = false, force_full = true, new_words = false;
 int selected_row = 0, cadence = 5, battery = -1;
-int64_t last_status_us = 0, last_draw_us = 0;
+int64_t last_status_us = 0, last_draw_us = 0, last_used_us = 0;
 led_state_t state = LED_STATE_BOOT;
 char title[64] = "Muse Pocket", status[241] = "Pair with Muse to get started";
 char app_text[241] = ""; // a quote or older caption shown in place of the status, "" = none
@@ -63,11 +64,12 @@ i2c_master_bus_handle_t i2c_bus;
 // Takes the lock itself, so call it without holding the lock.
 void save_settings() {
     int cadence_now;
-    bool left_now;
+    bool left_now, auto_sleep_now;
     {
         Locked hold;
         cadence_now = cadence;
         left_now = left_handed;
+        auto_sleep_now = auto_sleep;
     }
     nvs_handle_t h;
     if (nvs_open("muse_pocket", NVS_READWRITE, &h) != ESP_OK) {
@@ -75,6 +77,7 @@ void save_settings() {
     }
     nvs_set_u8(h, "cadence", cadence_now);
     nvs_set_u8(h, "left_hand", left_now);
+    nvs_set_u8(h, "auto_sleep", auto_sleep_now);
     nvs_commit(h);
     nvs_close(h);
 }
@@ -93,6 +96,9 @@ void load_settings() {
         }
         if (nvs_get_u8(h, "left_hand", &value) == ESP_OK) {
             left_handed = value != 0;
+        }
+        if (nvs_get_u8(h, "auto_sleep", &value) == ESP_OK) {
+            auto_sleep = value != 0;
         }
         nvs_close(h);
     }
@@ -228,7 +234,7 @@ extern "C" void pocket_set_status(const char *value) {
         new_words = true;
         snprintf(status, sizeof(status), "%s", value ? value : "");
         app_text[0] = 0; // new words show at once, also over a quote or an older caption
-        last_status_us = esp_timer_get_time();
+        last_status_us = last_used_us = esp_timer_get_time();
         pocket_caption_history_push(&caption_history, status);
         history_age = 0;
         caption_updated_us = last_status_us;
@@ -369,6 +375,7 @@ extern "C" bool pocket_image_complete(void) {
         custom_avatar = true;
         loading = false;
         force_full = true;
+        last_used_us = esp_timer_get_time();
     });
     return await_frame(request_frame());
 }

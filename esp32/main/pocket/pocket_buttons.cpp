@@ -323,13 +323,16 @@ void end_press(press_t &press, int64_t now) {
 // Everything but Power.
 // Classic bottom cluster: Left GPIO5, Right GPIO2, Confirm GPIO8, Back GPIO9
 // (active-low; FreeInk XTEINK_X4_CLASSIC and PapyriX kX4ClassicProfile agree).
-void read_controls(int64_t now) {
+// Returns whether one of them is down.
+bool read_controls(int64_t now) {
+    bool any = false;
     static const int buttons[] = {BUTTON_BACK,         BUTTON_CONFIRM,   BUTTON_BOTTOM_LEFT,
                                   BUTTON_BOTTOM_RIGHT, BUTTON_SIDE_LEFT, BUTTON_SIDE_RIGHT};
     static press_t presses[sizeof(buttons) / sizeof(buttons[0])] = {};
     for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
         press_t &press = presses[i];
         bool down = digitalRead(buttons[i]) == LOW;
+        any = any || down;
         if (down && !press.down) {
             start_press(press, buttons[i], now);
         } else if (down) {
@@ -338,6 +341,22 @@ void read_controls(int64_t now) {
             end_press(press, now);
         }
     }
+    return any;
+}
+
+// Whether nobody has used the reader for IDLE_SLEEP_US, if it is set to sleep then. What must not be cut short counts as
+// use: a Pomodoro that is running or paused (sleep would lose its time), a phone that is
+// pairing, and a change of Wi-Fi.
+bool idle_too_long(bool button_down, int64_t now) {
+    Locked hold;
+    bool busy = pomodoro.phase == POCKET_POMO_FOCUS || pomodoro.phase == POCKET_POMO_BREAK ||
+                pomodoro.phase == POCKET_POMO_PAUSED ||
+                state == LED_STATE_BLE_CONNECTED || state == LED_STATE_PAIRING_CONFIRM_REQUIRED ||
+                wifi.stage != POCKET_WIFI_IDLE;
+    if (button_down || busy || !auto_sleep) {
+        last_used_us = now;
+    }
+    return now - last_used_us >= IDLE_SLEEP_US;
 }
 } // namespace
 
@@ -365,7 +384,7 @@ void input_task(void *) {
             locked([&] { force_full = true; });
             show_info_toast();
         }
-        read_controls(now);
+        bool button_down = read_controls(now) || power;
         // Pomodoro runs in the background; redraw only on minute change.
         if (pomodoro_ready) {
             int done;
@@ -420,6 +439,11 @@ void input_task(void *) {
                 update([&] { battery = soc; });
             }
             last_battery = now;
+        }
+        if (idle_too_long(button_down, now)) {
+            sleep_now();
+            // Still here: it could not sleep. Try again after as long.
+            locked([&] { last_used_us = esp_timer_get_time(); });
         }
         was_power = power;
         delay(30);

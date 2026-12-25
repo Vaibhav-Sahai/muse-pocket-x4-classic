@@ -81,7 +81,7 @@ def save_screens(panel, folder, ghosting):
                 reader.press("back")
             reader.run(20)
         reader.press("back")
-        while reader.state()["row"] != 4:
+        while reader.state()["row"] != 5:
             reader.press("side_right", wait=1)
         save("settings-crosspoint")
         while reader.state()["row"] != 2:
