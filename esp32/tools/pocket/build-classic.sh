@@ -19,6 +19,8 @@ if [[ "$(idf.py --version)" != *"v6.0.1"* ]]; then
     exit 1
 fi
 cd "$pocket_root/esp32"
+# This target makes the app image and checks that it fits. "build" makes the same image, but
+# ends by suggesting "idf.py flash", which must never be used on this reader.
 idf.py -B build-xteink-classic-s3 -D SDKCONFIG=build-xteink-classic-s3/sdkconfig \
     -D IDF_TARGET=esp32s3 -D PROJECT_VER=0.1.3-pocket \
-    -D SDKCONFIG_DEFAULTS=sdkconfig.defaults build
+    -D SDKCONFIG_DEFAULTS=sdkconfig.defaults app_check_size

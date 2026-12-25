@@ -99,8 +99,8 @@ put it into source or `sdkconfig` either.
 - **A private terminal is required:** run the script in an ordinary terminal, or use
   `--token-stdin`.
 
-**Never run the `idf.py flash` command that the build output suggests.** It writes the
-bootloader and partition table. Never use a merged image or full-flash arguments either.
+**Never run `idf.py flash`, even if ESP-IDF suggests it.** It writes the bootloader and
+partition table. Never use a merged image or full-flash arguments either.
 Leave the bootloader, partition table, eFuses, stock calibration and pairing storage
 alone. Muse Pocket uses the app-only SD update.
 

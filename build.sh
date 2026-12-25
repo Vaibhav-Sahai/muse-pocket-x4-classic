@@ -46,4 +46,4 @@ python3 esp32/tools/pocket/package_private.py --token-file .env \
 echo
 echo "This file contains your token: do not share it."
 echo "Next, put it on the reader with CrossPoint's SD updater: docs/install.md"
-echo "Never use 'idf.py flash', even if the build output above suggests it."
+echo "Never use 'idf.py flash' on this reader."
