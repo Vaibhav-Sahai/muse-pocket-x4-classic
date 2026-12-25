@@ -57,6 +57,8 @@ minutes. Initial Muse pairing does not need to finish within that time.
    arrow on the screen points at it.
 5. Select your Wi-Fi network and complete setup.
 
+![Muse app screenshots showing access confirmation, Wi-Fi selection and a request to update the Muse Pocket character and status](images/muse-pocket-pairing-and-updates.jpg)
+
 Once connected, the name comes from your paired Muse. The reader asks that Muse
 to send its character and a status caption. If only the default character appears,
 see [display troubleshooting](usage.md#troubleshooting).
