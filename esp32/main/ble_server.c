@@ -109,8 +109,6 @@ typedef struct {
     char *access_token;
     char *refresh_token;
     char *username;
-    char *ota_url;
-    bool ota_force;
     char *api_url;
     char *api_url_v2;
     char *noise_host;
@@ -154,8 +152,6 @@ static void provision_task(void *arg) {
                           a->access_token ? a->access_token : "",
                           a->refresh_token ? a->refresh_token : "",
                           a->username ? a->username : "",
-                          a->ota_url ? a->ota_url : "",
-                          a->ota_force,
                           a->api_url ? a->api_url : "",
                           a->api_url_v2 ? a->api_url_v2 : "",
                           a->noise_host ? a->noise_host : "",
@@ -166,7 +162,6 @@ static void provision_task(void *arg) {
     secure_free_str(a->access_token);
     secure_free_str(a->refresh_token);
     secure_free_str(a->username);
-    secure_free_str(a->ota_url);
     secure_free_str(a->api_url);
     secure_free_str(a->api_url_v2);
     secure_free_str(a->noise_host);
@@ -179,38 +174,6 @@ static void scan_task(void *arg) {
     if (s_cb.on_wifi_scan) s_cb.on_wifi_scan();
     stack_monitor_record(NULL);
     vTaskDelete(NULL);
-}
-
-typedef struct {
-    char *url;
-    bool force;
-} ota_args_t;
-
-static void ble_ota_task(void *arg) {
-    ota_args_t *a = (ota_args_t *)arg;
-    if (s_cb.on_ota) {
-        s_cb.on_ota(a->url ? a->url : "", a->force);
-    }
-    free(a->url);
-    free(a);
-    stack_monitor_record(NULL);
-    vTaskDelete(NULL);
-}
-
-static const char *optional_ota_url(cJSON *root) {
-    cJSON *u = cJSON_GetObjectItem(root, "ota_url");
-    if (!cJSON_IsString(u)) {
-        u = cJSON_GetObjectItem(root, "url");
-    }
-    return (cJSON_IsString(u) && u->valuestring) ? u->valuestring : "";
-}
-
-static bool optional_ota_force(cJSON *root) {
-    cJSON *f = cJSON_GetObjectItem(root, "ota_force");
-    if (!cJSON_IsBool(f)) {
-        f = cJSON_GetObjectItem(root, "force");
-    }
-    return cJSON_IsTrue(f);
 }
 
 static void unpair_task(void *arg) {
@@ -364,30 +327,8 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
     } else if (decrypted && strcmp(act, "wifi_scan") == 0) {
         xTaskCreate(scan_task, "scan", 4096, NULL, 5, NULL);
     } else if (decrypted && strcmp(act, "device.ota") == 0) {
-        {
-            cJSON *u = cJSON_GetObjectItem(root, "url");
-            cJSON *f = cJSON_GetObjectItem(root, "force");
-            const char *url = (cJSON_IsString(u) && u->valuestring) ? u->valuestring : "";
-            if (!*url) {
-                ble_server_send_status("error_missing_url");
-            } else {
-                ota_args_t *a = calloc(1, sizeof(*a));
-                if (!a) {
-                    ble_server_send_status("error_operation_in_progress");
-                    delete_command_json(root, decrypted);
-                    return;
-                }
-                a->url = dup_str(url);
-                a->force = cJSON_IsTrue(f);
-                if (!a->url) {
-                    free(a);
-                    ble_server_send_status("error_operation_in_progress");
-                    delete_command_json(root, decrypted);
-                    return;
-                }
-                xTaskCreate(ble_ota_task, "ble_ota", 4096, a, 5, NULL);
-            }
-        }
+        // A remote update would overwrite CrossPoint in the other slot.
+        ble_server_send_status("ota_skipped");
     } else if (decrypted && strcmp(act, "unpair") == 0) {
         xTaskCreate(unpair_task, "unpair", 4096, NULL, 5, NULL);
     } else if (decrypted && strcmp(act, "provision_v2") != 0) {
@@ -399,7 +340,6 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
         cJSON *rt = cJSON_GetObjectItem(root, "refresh_token");
         cJSON *u = cJSON_GetObjectItem(root, "username");
         cJSON *tt = cJSON_GetObjectItem(root, "token_type");
-        const char *ota_url = optional_ota_url(root);
         if (!cJSON_IsString(s) || !cJSON_IsString(p) || !cJSON_IsString(at)
             || !s->valuestring || !p->valuestring || !at->valuestring
             || !*s->valuestring || !*p->valuestring || !*at->valuestring
@@ -422,21 +362,6 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
             }
             if (cJSON_IsString(u) && u->valuestring) {
                 a->username = dup_str(u->valuestring);
-            }
-            if (*ota_url) {
-                a->ota_url = dup_str(ota_url);
-                a->ota_force = optional_ota_force(root);
-                if (!a->ota_url) {
-                    secure_free_str(a->ssid);
-                    secure_free_str(a->password);
-                    secure_free_str(a->access_token);
-                    secure_free_str(a->refresh_token);
-                    secure_free_str(a->username);
-                    free(a);
-                    ble_server_send_status("error_operation_in_progress");
-                    delete_command_json(root, decrypted);
-                    return;
-                }
             }
             cJSON *au = cJSON_GetObjectItem(root, "api_url");
             if (cJSON_IsString(au) && au->valuestring && *au->valuestring) {
@@ -462,7 +387,6 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
                 secure_free_str(a->access_token);
                 secure_free_str(a->refresh_token);
                 secure_free_str(a->username);
-                secure_free_str(a->ota_url);
                 secure_free_str(a->api_url);
                 secure_free_str(a->api_url_v2);
                 secure_free_str(a->noise_host);

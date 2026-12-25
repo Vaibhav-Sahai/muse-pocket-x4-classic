@@ -59,76 +59,94 @@ class LinkOtaTest(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
         return ran.stdout
 
-    def test_ota_is_disabled(self) -> None:
-        # No network, task or flash fakes are linked: an OTA attempt that did
-        # anything but report "skipped" would fail to link.
-        with tempfile.TemporaryDirectory() as name:
-            tmp = Path(name)
-            (tmp / "sdkconfig.h").write_text("")
-            self.compile_and_run(
-                [ROOT / "main/ota.c", ROOT / "tests/link_ota_harness.c"], tmp,
-            )
-
-    def test_disabled_ota_does_not_interrupt_setup(self) -> None:
-        # Exercise the actual entry-point functions with fake connectivity/UI,
-        # without linking the rest of app.c's hardware orchestration.
-        app = (ROOT / "main/app.c").read_text()
-        functions = "\n".join(function_source(app, signature) for signature in (
-            "static bool start_wifi_join_ota_if_requested(",
-            "static void on_ble_ota(",
+    def test_requests_from_muse_are_refused(self) -> None:
+        noise = (ROOT / "main/noise_control.cpp").read_text()
+        functions = "\n".join(function_source(noise, signature) for signature in (
+            "static void refuse_remote_update(",
+            "static void handle_invoke_request(",
         ))
         with tempfile.TemporaryDirectory() as name:
             tmp = Path(name)
-            (tmp / "sdkconfig.h").write_text("")
-            source = tmp / "setup.c"
+            source = tmp / "invoke.c"
+            # Only what handle_invoke_request needs is here: anything that
+            # started a download or a task would fail to compile.
             source.write_text('''
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include "ota.h"
+#include "cJSON.h"
 #include "esp_app_desc.h"
+#define nullptr NULL
 #define ESP_LOGI(...) ((void)0)
+#define ESP_LOGW(...) ((void)0)
+typedef uint64_t noise_ctrl_session_generation_t;
 static esp_app_desc_t app = { .version = "999.0.0" };
 const esp_app_desc_t *esp_app_get_description(void) { return &app; }
-static int wifi_checks, statuses, callbacks;
-static bool wifi_mgr_is_connected(void) { wifi_checks++; return false; }
-static void ble_server_send_status(const char *s) {
-    assert(strcmp(s, "ota_skipped") == 0);
-    statuses++;
+static int results;
+static void notify_status(const char *status) { (void)status; assert(!"Unexpected status"); }
+static void send_device_health(noise_ctrl_session_generation_t generation, const char *id) {
+    (void)generation; (void)id;
+    assert(!"Unexpected health request");
 }
-static bool ble_server_send_pairing_status(const char *s, uint32_t generation) {
-    (void)s; (void)generation;
-    assert(!"Disabled OTA must not send pairing status");
-    return false;
+static cJSON *(*s_command_cb)(const char *, cJSON *, const char *, noise_ctrl_session_generation_t);
+static cJSON *other_command(const char *command, cJSON *params, const char *id,
+                            noise_ctrl_session_generation_t generation) {
+    (void)command; (void)params; (void)id; (void)generation;
+    assert(!"An update request must not reach the app's commands");
+    return NULL;
 }
-static bool require_provisioning_pairing_session(uint32_t generation) {
-    (void)generation;
-    assert(!"Disabled OTA must not check the provisioning session");
-    return false;
-}
-static void ble_ota_status(const ota_event_t *ev, void *user) {
-    (void)user;
-    assert(ev->result == OTA_RESULT_SKIPPED);
-    callbacks++;
+static void queue_result(noise_ctrl_session_generation_t generation, const char *id, cJSON *result) {
+    assert(generation == 42 && strcmp(id, "request") == 0);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(result, "ok")));
+    puts(cJSON_GetObjectItem(result, "payload_json")->valuestring);
+    cJSON_Delete(result);
+    results++;
 }
 ''' + functions + '''
 int main(void) {
-    for (int force = 0; force <= 1; force++) {
-        // False means provision continues normal setup.
-        assert(!start_wifi_join_ota_if_requested("https://example.com/fw.bin", force, 0));
-        assert(!start_wifi_join_ota_if_requested("https://example.com/fw.bin", force, 42));
-        assert(statuses == force);
-        on_ble_ota("https://example.com/fw.bin", force);
-        assert(statuses == force + 1);
+    const char *params[] = {
+        "{\\"url\\":\\"https://example.com/fw.bin\\"}",
+        "{\\"url\\":\\"https://example.com/fw.bin\\",\\"force\\":true}",
+        "{}",
+    };
+    s_command_cb = other_command;
+    for (int i = 0; i < 3; i++) {
+        char request[256];
+        snprintf(request, sizeof(request),
+                 "{\\"method\\":\\"link.invoke\\",\\"id\\":\\"request\\","
+                 "\\"command\\":\\"device.ota\\",\\"params\\":%s}", params[i]);
+        handle_invoke_request(request, strlen(request), 42);
+        assert(results == i + 1);
     }
-    assert(wifi_checks == 0);
-    assert(callbacks == 0); // Reports skipped directly, without calling ota_start.
     return 0;
 }
 ''')
-            self.compile_and_run([source, ROOT / "main/ota.c"], tmp)
+            output = self.compile_and_run([source, ROOT / "tests/link_fakes/cJSON.c"], tmp)
+            replies = [json.loads(line) for line in output.splitlines()]
+            self.assertEqual(
+                replies, [{"status": "skipped", "version": "", "running": "999.0.0"}] * 3,
+            )
 
-    def test_registration_only_advertises_enabled_ota(self) -> None:
+    def test_requests_from_the_phone_are_refused(self) -> None:
+        ble = (ROOT / "main/ble_server.c").read_text()
+        dispatch = function_source(ble, "static void dispatch_command_ex(")
+        branch = function_source(dispatch, 'decrypted && strcmp(act, "device.ota") == 0')
+        self.assertEqual(branch.count(";"), 1)
+        self.assertIn('ble_server_send_status("ota_skipped");', branch)
+        # An update address sent with the Wi-Fi details is not read at all.
+        self.assertNotIn("ota_url", ble)
+
+    def test_nothing_can_download_firmware(self) -> None:
+        for path in (ROOT / "main").rglob("*"):
+            if path.suffix in (".c", ".cpp", ".h"):
+                source = path.read_text()
+                for call in ("esp_https_ota", "esp_ota_begin", "esp_ota_write"):
+                    self.assertNotIn(call, source, path)
+
+    def test_registration_does_not_offer_updates(self) -> None:
         noise = (ROOT / "main/noise_control.cpp").read_text()
         functions = "\n".join(function_source(noise, signature) for signature in (
             "static cJSON *string_param(",
@@ -150,8 +168,6 @@ int main(void) {
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #define nullptr NULL
-static bool enabled;
-bool ota_is_enabled(void) { return enabled; }
 static esp_app_desc_t app = { .version = "999.0.0" };
 const esp_app_desc_t *esp_app_get_description(void) { return &app; }
 static char s_wifi_ssid[33] = "test-wifi", s_register_req_id[40];
@@ -162,25 +178,20 @@ static bool led_status_display_info(int *width, int *height) { *width = 480; *he
 static int led_status_display_bits(void) { return 1; }
 ''' + functions + '''
 int main(void) {
-    for (int on = 0; on <= 1; on++) {
-        enabled = on;
-        char *json = build_register_json();
-        assert(json);
-        puts(json);
-        free(json);
-    }
+    char *json = build_register_json();
+    assert(json);
+    puts(json);
+    free(json);
     return 0;
 }
 ''')
             output = self.compile_and_run([source, ROOT / "tests/link_fakes/cJSON.c"], tmp)
-            registrations = [json.loads(line)["params"] for line in output.splitlines()]
-            self.assertEqual(len(registrations), 2)
-            for enabled, params in zip((False, True), registrations):
-                commands = params["commands_v2"]
-                self.assertIn("device.health", commands)
-                self.assertNotIn("device.discover", commands)
-                self.assertEqual("device.ota" in commands, enabled)
-                self.assertEqual(params["version"], "999.0.0")
+            params = json.loads(output)["params"]
+            commands = params["commands_v2"]
+            self.assertIn("device.health", commands)
+            self.assertNotIn("device.discover", commands)
+            self.assertNotIn("device.ota", commands)
+            self.assertEqual(params["version"], "999.0.0")
 
 
 if __name__ == "__main__":
