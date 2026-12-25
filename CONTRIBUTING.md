@@ -6,10 +6,10 @@ uncertain hardware variant before changing its pins or recovery layout.
 
 ## Local checks
 
-With ESP-IDF 6.0.1 activated:
+With Docker running, or ESP-IDF 6.0.1 activated:
 
 ```sh
-esp32/tools/pocket/build-classic.sh
+./build.sh --no-token
 python3 -m unittest discover -s esp32/tools/pocket -p 'test_*.py' -v
 python3 -m unittest discover -s esp32/tools/simulator -p 'test_*.py' -v
 python3 tools/check_public_tree.py

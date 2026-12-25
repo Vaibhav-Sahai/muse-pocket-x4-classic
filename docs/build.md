@@ -1,45 +1,50 @@
 # Build your own firmware
 
-ESP-IDF is Espressif's set of tools for compiling ESP32 firmware. Muse Pocket
-requires **version 6.0.1** and targets the **ESP32-S3** inside the X4
-Classic. Use macOS or Linux, or a Linux environment on Windows such as WSL.
+One script builds the firmware, asks for your token and writes a file ready to
+install. It works on macOS and Linux, and on Windows inside WSL. It never touches
+the reader.
 
-## 1. Install and activate ESP-IDF
+## What you need
 
-Follow Espressif's [ESP-IDF setup guide](https://docs.espressif.com/projects/esp-idf/en/v6.0.1/esp32s3/get-started/index.html).
-Install the `v6.0.1` release and its ESP32-S3 tools. Keep the toolchain outside
-the repository. Activate it in the terminal you will use to build:
+- **[Docker](https://docs.docker.com/get-started/get-docker/)**, running. The build
+  uses Espressif's own image, `espressif/idf:v6.0.1`, which is several GB. It is
+  downloaded once.
+- **Python 3.9** or later.
+- Your own token from [Muse SDK tokens](https://gadgets.muse.ai/settings/sdk-tokens).
 
-```sh
-source /path/to/esp-idf/export.sh
-idf.py --version
-```
+Prefer not to use Docker? Install
+[ESP-IDF 6.0.1](https://docs.espressif.com/projects/esp-idf/en/v6.0.1/esp32s3/get-started/index.html)
+and its ESP32-S3 tools outside this repository, and activate it with
+`source /path/to/esp-idf/export.sh`. The script uses it when it is active in your
+terminal. Only version 6.0.1 is supported.
 
-Replace `/path/to/esp-idf` with your actual installation directory. The version
-output must include `v6.0.1`.
-
-## 2. Get the source and build
+## Build
 
 ```sh
 git clone https://github.com/Vaibhav-Sahai/muse-pocket-x4-classic.git
 cd muse-pocket-x4-classic
-esp32/tools/pocket/build-classic.sh
+./build.sh
 ```
 
-If you change anything, run the [local checks](../CONTRIBUTING.md#local-checks) too.
+After the build, paste your token at the prompt. Nothing appears as you paste. The
+result is `artifacts/muse-pocket-DATE-TIME.bin`, with a new name every time. The script
+prints its size and SHA256, which you compare after copying it to the reader.
 
-The application image is `esp32/build-xteink-classic-s3/muse-gadget.bin`. It contains
-a reserved empty token field and cannot pair until you package a private copy.
-Do not put the token into source, `sdkconfig`, shell arguments or a commit.
+**That file contains your token. Never publish it or attach it to an issue.**
 
-The build helper selects the X4 Classic settings
-(`esp32/sdkconfig.defaults`) and a separate build directory.
-A plain `idf.py build` is not a supported build: it skips the helper's ESP-IDF
-version check, firmware version number and separate build directory.
-It does **not** flash the device. A new checkout fetches its managed
-dependencies during the first build, so that step needs Internet access.
+Now [install it](install.md). If you changed any code, run the
+[local checks](../CONTRIBUTING.md#local-checks) first.
 
-### Change the plushie
+To see only whether a change compiles, use `./build.sh --no-token`.
+
+### Remember the token
+
+The script offers to remember your token, so that later builds do not ask. If you say
+yes, it goes into `.env` in this folder, unencrypted. Git ignores that file and only
+your user account can read it. To use another token or stop remembering it, edit or
+delete `.env`.
+
+## Change the plushie
 
 Until Muse sends its character, the reader shows a plushie, and the same one asleep
 on the Sleeping screen. It is Meta's Jollybot: Meta owns the rights to it, and this
@@ -54,67 +59,51 @@ python3 esp32/tools/gen_plushie.py /path/to/your-own.gif 0 12
 ```
 
 The numbers are the frames to use when awake and asleep, counted from 0. Then
-build as above. The start of the script says what the GIF has to look like.
+run `./build.sh` again. The start of the script says what the GIF has to look like.
 
 The result stays in `esp32/avatar/private`, which Git ignores. Delete that folder
 to go back. If your picture is someone else's character, keep
 the result, and any firmware built with it, to yourself. See [NOTICE](../NOTICE).
 
-## 3. Add your SDK token locally
+## The two steps separately
 
-Create your own token at [Muse SDK tokens](https://gadgets.muse.ai/settings/sdk-tokens),
-then run:
+`build.sh` runs these for you. Use them for automation, or to keep the token somewhere
+else.
 
-```sh
-python3 esp32/tools/pocket/package_private.py \
-  esp32/build-xteink-classic-s3/muse-gadget.bin \
-  artifacts/muse-pocket-x4-classic-private.bin
-```
+1. `esp32/tools/pocket/build-classic.sh`, with ESP-IDF 6.0.1 active, writes
+   `esp32/build-xteink-classic-s3/muse-gadget.bin`. That file has an empty space for the
+   token and cannot pair. A plain `idf.py build` is not supported: it skips the version
+   check, the X4 Classic settings and the separate build folder.
+2. `package_private.py` puts the token into a private copy, and updates the image's
+   checksum and SHA256. It never replaces an existing file, and it refuses an image that
+   is corrupted, made for another chip or already has a token.
 
-Paste the token at the hidden prompt. It is not echoed or printed. The packager
-holds it in memory, patches one reserved field, and recalculates the ESP image's
-checksum and SHA256 digest. The input build remains uncredentialed. The private
-output is created with owner-only permissions and never replaces an existing file.
-
-For an automated local workflow, `--token-stdin` reads from a pipe instead of a
-prompt. Pipe the output of your own trusted token source directly into the
-command. Do not put the literal token in an `echo` command or shell history.
-No particular password manager is required.
-
-The output's size and SHA256 identify the exact file to transfer. Save those
-values locally. The private file **contains your SDK token**; `.gitignore` is a
-convenience, not permission to upload it. Never publish it.
-Do not share raw device logs either: paste only the lines that matter, after
-checking them for credentials and network details
-([the full rule](../CONTRIBUTING.md#before-opening-an-issue-or-pull-request)).
-
-If the output already exists, use a new filename. Keep a known working private
-image locally if you want to reinstall after returning to CrossPoint.
-
-## 4. Validate the image
-
-In the activated ESP-IDF terminal:
+With `--token-stdin`, step 2 reads the token from a pipe, for example from a password
+manager:
 
 ```sh
-python -m esptool --chip esp32s3 image-info \
-  artifacts/muse-pocket-x4-classic-private.bin
+your-password-manager-command | python3 esp32/tools/pocket/package_private.py --token-stdin \
+  esp32/build-xteink-classic-s3/muse-gadget.bin artifacts/my-build.bin
 ```
 
-Check that it reports **ESP32-S3**, a valid checksum and a valid validation hash.
-The packager also rejects a wrong-chip, corrupted or already packaged input.
-Now follow [installation](install.md).
+Do not type the token itself into a command: it would stay in your shell history. Do not
+put it into source or `sdkconfig` either.
 
 ## Troubleshooting a build
 
-- **`idf.py` missing:** activate the installed ESP-IDF environment in this terminal.
-- **Wrong IDF version:** use 6.0.1; newer versions are not qualified here.
-- **Wrong target or settings:** use the Pocket helper, not the upstream SDK's
-  default build, which targets a different board.
-- **Old generated settings:** a build directory's `sdkconfig` can override changed
-  defaults. Preserve anything you need, then create a clean build directory. Do not copy tokens into it.
-- **Private terminal unavailable:** use a trusted pipe with `--token-stdin`.
+- **Docker is not answering:** start Docker Desktop, or the Docker service on Linux.
+- **"Not a whole Muse SDK token":** copy it again. It is `mgst_` and 43 more characters.
+- **Errors after switching between Docker and your own ESP-IDF, or after changing
+  `sdkconfig.defaults`:** delete `esp32/build-xteink-classic-s3` and build again. It holds
+  only generated files.
+- **A private terminal is required:** run the script in an ordinary terminal, or use
+  `--token-stdin`.
 
-Never run the generated `idf.py flash` instructions for this reader. They write
-the bootloader and partition table. Never use a merged image or full-flash
-arguments either. Leave the bootloader, partition table, eFuses, stock
-calibration and pairing storage alone. Muse Pocket uses the app-only SD update.
+**Never run the `idf.py flash` command that the build output suggests.** It writes the
+bootloader and partition table. Never use a merged image or full-flash arguments either.
+Leave the bootloader, partition table, eFuses, stock calibration and pairing storage
+alone. Muse Pocket uses the app-only SD update.
+
+Do not share raw device logs: paste only the lines that matter, after checking them for
+credentials and network details
+([the full rule](../CONTRIBUTING.md#before-opening-an-issue-or-pull-request)).

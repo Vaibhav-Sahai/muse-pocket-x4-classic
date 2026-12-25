@@ -19,7 +19,8 @@ Building is in [build.md](build.md). What each button does is in [usage.md](usag
 | `esp32/components/xteink_epd` | E-paper drivers copied from FreeInk, plus a small compatibility layer. See its `UPSTREAM.md` | Only for panel problems |
 | `esp32/avatar` | The default character, which is Meta's Jollybot, and a neutral icon. `esp32/tools/gen_plushie.py` adds your own | See [Change the plushie](build.md#change-the-plushie) and [NOTICE](../NOTICE) |
 | `esp32/sdkconfig.defaults` | The one build settings file | Yes |
-| `esp32/tools/pocket` | Build script, private packager, art generator, Pocket tests | Yes |
+| `build.sh` | The one command that builds the firmware and adds your token | Yes |
+| `esp32/tools/pocket` | Firmware build step, private packager, art generator, Pocket tests | Yes |
 | `esp32/tools/simulator` | Runs the Pocket code on your computer. See [simulator.md](simulator.md) | When the hardware or an ESP-IDF call it uses changes |
 | `esp32/tests` | SDK host tests | When SDK code changes |
 | `tools/check_public_tree.py` | Looks for secrets and build output in files and Git history | Rarely |

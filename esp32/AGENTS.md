@@ -22,9 +22,9 @@ Read [the root agent guide](../AGENTS.md) first; it lists the other guides. The
 supported product is the **Xteink X4 Classic**, target **esp32s3**; never install
 this image on another reader.
 
-Build from the repository root with `esp32/tools/pocket/build-classic.sh`, as the
-[build guide](../docs/build.md) describes. Add the user's own SDK token only
-afterward with the private packager; never put it in `sdkconfig`. Install only
+Build from the repository root with `./build.sh --no-token`, as the
+[build guide](../docs/build.md) describes. The user runs `./build.sh` themselves to add
+their own SDK token; never put it in `sdkconfig`. Install only
 the private application image, as the [install guide](../docs/install.md) describes.
 
 ## Hard rules
@@ -34,7 +34,8 @@ which has the detail. Change them there first.
 
 - Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
   addresses into source, docs, logs or command arguments. Let the user enter
-  their own SDK token through the packager's hidden prompt or trusted stdin.
+  their own SDK token through the packager's hidden prompt or trusted stdin. It saves
+  the token in the ignored `.env` only if the user says yes; do not read or print that file.
 - Packaged `.bin` files contain credentials. Keep them local. Source and normal
   builds stay uncredentialed; do not publish generated config or build folders.
 - **Never use `idf.py flash`, a merged image or full-flash arguments on this

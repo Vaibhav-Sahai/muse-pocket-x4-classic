@@ -15,7 +15,8 @@ matter" and "Device operations"), which has the detail. Change them there first.
 
 - Do not put SDK or paired-device tokens, Wi-Fi passwords, user names or network
   addresses into source, docs, logs or command arguments. Let the user enter
-  their own SDK token through the packager's hidden prompt or trusted stdin.
+  their own SDK token through the packager's hidden prompt or trusted stdin. It saves
+  the token in the ignored `.env` only if the user says yes; do not read or print that file.
 - Packaged `.bin` files contain credentials. Keep them local. Source and normal
   builds stay uncredentialed; do not publish generated config or build folders.
 - **Never use `idf.py flash`, a merged image or full-flash arguments on this
