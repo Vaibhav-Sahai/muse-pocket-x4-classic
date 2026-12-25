@@ -3,9 +3,10 @@
 **Your Muse, on a pocket e-paper screen.** Muse Pocket turns an Xteink X4 Classic e-reader
 into a small companion that shows your Muse's character and what it is doing right now.
 
-![Muse Pocket in a hand, and attached to the back of a phone, showing a character and its status](docs/images/muse-pocket-hero.jpg)
-
-<sub>Photos: viticci's original Muse Pocket on an X4 Pro. This version is for the X4 Classic only, and its screens have changed since.</sub>
+<p align="center">
+  <img src="docs/images/x4-classic-apps.jpg" width="49%" alt="Muse Pocket on an X4 Classic held in a hand, showing the list of mini-apps">
+  <img src="docs/images/x4-classic-sleeping.jpg" width="49%" alt="Muse Pocket asleep on an X4 Classic, showing a dozing character and Press power to wake">
+</p>
 
 ## TL;DR
 
@@ -26,9 +27,9 @@ esp32/tools/simulator/run.py
 ./build.sh
 ```
 
-| Apps | Quotes | Pomodoro |
-| --- | --- | --- |
-| ![List of mini-apps](docs/images/screen-apps.png) | ![A quote](docs/images/screen-quote.png) | ![A running Pomodoro timer](docs/images/screen-pomodoro.png) |
+| Quotes | Pomodoro |
+| --- | --- |
+| <img src="docs/images/screen-quote.png" width="260" alt="A quote"> | <img src="docs/images/screen-pomodoro.png" width="260" alt="A running Pomodoro timer"> |
 
 **Jump to:** [Simulator](#try-it-in-the-simulator) ·
 [Install](#put-it-on-your-reader) ·
