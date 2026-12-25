@@ -54,5 +54,9 @@ int wifi_known_load(wifi_known_list_t *list);
 // one (0 for a new network).
 bool wifi_known_remember(const char *ssid, const char *password, int hidden);
 
+// Removes a network; the next one, if any, becomes the first. Forgetting the
+// last leaves the pairing alone. True if it is no longer saved.
+bool wifi_known_forget(const char *ssid);
+
 // Clears the passwords from a list before it goes out of scope.
 void wifi_known_wipe(wifi_known_list_t *list);

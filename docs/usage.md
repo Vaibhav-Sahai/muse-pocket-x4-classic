@@ -46,6 +46,9 @@ before resetting the setup.
 | Apps | Back | Check: open | Clock: past captions | Quote mark: a quote |
 | Settings, Refresh | Back | Check: next choice | Minus: shorter, if any | Plus: longer, if any |
 | Settings, Hand | Back | Check: change | — | — |
+| Settings, Wi-Fi | Back | Check: open | — | — |
+| Wi-Fi, a saved network | Back | Check: join; hold to forget | — | — |
+| Wi-Fi, Add a network | Back | Plus: start | — | — |
 | Settings, Sleep | Back | Moon: sleep | — | — |
 | Settings, Return to CrossPoint | Back | A way out: hold to leave | — | — |
 | Status, Weather, Brief | Back | Circling arrow: ask again | — | — |
@@ -75,6 +78,7 @@ rows and **Confirm** changes the selected one.
 | --- | --- |
 | Refresh | 2, 5, 15 or 30 seconds |
 | Hand | Right or left: which side button is down and, with a long press, Confirm |
+| Wi-Fi | The network in use and the saved ones: join, add or forget one |
 | Sleep | Show a "Sleeping" screen and stop live updates |
 | Return to CrossPoint | Hold Confirm for 3 seconds to return |
 
@@ -83,6 +87,32 @@ Refresh and hand are saved in the separate `muse_pocket` settings area.
 Holding Back on the main screen also returns to CrossPoint. Both use the same recovery
 check. If CrossPoint is not verified, the row says so and Confirm does nothing on it, and
 holding Back only shows a message.
+
+### Wi-Fi and phone hotspots
+
+**Settings > Wi-Fi** lists up to 8 saved networks and marks the one in use. The reader must
+be paired first; pairing saves the first network.
+
+- **Join another:** move to it and press Confirm. The reader looks for it for 30 seconds,
+  then goes back to a network it can reach.
+- **Forget one:** hold Confirm on it for 3 seconds. The pairing with Muse stays, even
+  without any network.
+- **Add one:** choose **Add a network**. The reader opens its own Wi-Fi, called
+  "Muse Pocket", and shows a new password for it each time. Join it with your phone; a page
+  opens where you enter the new network. If no page opens, go to `http://192.168.4.1`. The
+  reader closes this Wi-Fi when you send the page, press Back, or wait 5 minutes.
+
+While it is adding or joining, Back stops that, and the reader is not connected to Muse.
+
+**Your phone's own hotspot:**
+
+1. Choose **Add a network** and enter the hotspot's name and password on the page. The name
+   must be typed, because the phone cannot share its hotspot while it is on the reader's Wi-Fi.
+2. Then turn the hotspot on. The reader looks for it for 2 minutes. On an iPhone, keep the
+   Personal Hotspot screen open and turn on **Maximize Compatibility**.
+
+The reader only has 2.4 GHz Wi-Fi. Networks that need a sign-in page, as in many hotels, or
+a user name do not work.
 
 ## Mini-apps
 
@@ -182,7 +212,7 @@ must execute the display commands and decide when its activity has changed.
   Check the Muse connection and wait for reconnect.
 - **Caption stopped changing:** the Muse must send a new status command. It is
   not a timer that invents new activities.
-- **Reconnecting:** check the chosen Wi-Fi network and the Muse service. Your
+- **Reconnecting:** check the network in **Settings > Wi-Fi** and the Muse service. Your
   previous image and caption remain visible during ordinary reconnects.
 - **CrossPoint not verified:** follow the [recovery guide](install.md); do not
   weaken the pinned-image check to make the warning disappear.

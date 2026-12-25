@@ -50,7 +50,7 @@ put `--panel uc8179` or `--panel uc8279` straight after `run.py`.
 | Panel | Keeps ink between refreshes, ghosts, flashes, and keeps its picture without power |
 | Buttons, battery gauge, saved settings, sleep, wake, restart | Simulated at the pin or ESP-IDF call |
 | CrossPoint | Only whether it is there. Returning to it stops the simulator |
-| Wi-Fi, Bluetooth, pairing, Muse | Stand-ins. They set the states the screen code sees, with guessed delays |
+| Wi-Fi, its phone page, Bluetooth, pairing, Muse | Stand-ins. They set the states the screen code sees, with guessed delays |
 | Rest of `esp32/main` | Not run |
 
 It also warns, in the log, about a panel command it does not know, sleep without the pins

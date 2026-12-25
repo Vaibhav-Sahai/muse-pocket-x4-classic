@@ -81,9 +81,24 @@ def save_screens(panel, folder, ghosting):
                 reader.press("back")
             reader.run(20)
         reader.press("back")
-        while reader.state()["row"] != 3:
+        while reader.state()["row"] != 4:
             reader.press("side_right", wait=1)
         save("settings-crosspoint")
+        while reader.state()["row"] != 2:
+            reader.press("side_left", wait=1)
+        reader.press("confirm")
+        save("wifi")
+        reader.press("side_right")
+        reader.press("confirm", wait=1)
+        save("wifi-joining")
+        reader.run(20)
+        reader.press("side_left")
+        reader.press("confirm")
+        save("wifi-add")
+        reader.network("Ana's iPhone")
+        reader.run(20)
+        save("wifi-added")
+        reader.press("back")
         reader.press("back")
         reader.press("bottom_left")
         save("older-caption")
@@ -247,6 +262,8 @@ class Live:
             reader.picture(body)
         elif action == "phone":
             reader.phone()
+        elif action == "network" and 0 < len(body) <= 32:
+            reader.network(body.decode(errors="replace"))
         else:
             return False
         return True

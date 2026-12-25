@@ -38,6 +38,44 @@ enum {
 // caption. The request is queued; the connection loop sends it.
 int pocket_request_caption(int kind);
 const char *pocket_sdk_token(void);
+
+// Settings > Wi-Fi. The screen asks with pocket_wifi_request(); the app does it on a task of
+// its own and says how things stand with pocket_wifi_show().
+enum {
+    POCKET_WIFI_LIST = 1, // show the saved networks
+    POCKET_WIFI_JOIN = 2, // join the saved network `name`
+    POCKET_WIFI_FORGET = 3,
+    POCKET_WIFI_ADD = 4, // open the reader's own Wi-Fi, where a phone enters a new one
+};
+
+enum {
+    POCKET_WIFI_OK = 0,
+    POCKET_WIFI_NOT_PAIRED = 1,
+    POCKET_WIFI_BUSY = 2,
+};
+
+typedef enum {
+    POCKET_WIFI_IDLE = 0,
+    POCKET_WIFI_WORKING,
+    POCKET_WIFI_CAN_STOP, // working, and pocket_wifi_stop() ends it early
+} pocket_wifi_stage_t;
+
+#define POCKET_WIFI_MAX 8
+#define POCKET_WIFI_SETUP_NAME "Muse Pocket" // the reader's own Wi-Fi
+#define POCKET_WIFI_SETUP_ADDRESS "192.168.4.1"
+
+typedef struct {
+    pocket_wifi_stage_t stage;
+    int count;
+    char names[POCKET_WIFI_MAX][33]; // the last one joined comes first
+    char current[33];                // empty when there is no Wi-Fi
+    char line[64];                   // what is happening, or how the last request ended
+    char password[16];               // of the reader's own Wi-Fi while it is open, else empty
+} pocket_wifi_t;
+
+int pocket_wifi_request(int request, const char *name);
+void pocket_wifi_stop(void);
+void pocket_wifi_show(const pocket_wifi_t *wifi);
 #ifdef __cplusplus
 }
 #endif

@@ -367,8 +367,41 @@ static void test_clear_setup_forgets_networks(void) {
     CHECK(fake_get("device_state") != NULL, "device keys kept");
 }
 
+static void test_forget(void) {
+    fake_reset();
+    fake_put("access_token", "token");
+    remember("A", "pa", 0);
+    remember("B", "pb", 1);
+    remember("C", "pc", 0);
+    fake_put("wifi_channel", "6");
+
+    CHECK(wifi_known_forget("Nowhere"), "an unknown network isn't saved");
+    const char *all[] = {"C", "B", "A"};
+    expect_order(all, 3);
+
+    CHECK(wifi_known_forget("A"), "forget the last");
+    const char *two[] = {"C", "B"};
+    expect_order(two, 2);
+    CHECK(fake_get("wifi_channel") != NULL, "same first network keeps channel");
+
+    CHECK(wifi_known_forget("C"), "forget the first");
+    const char *one[] = {"B"};
+    expect_order(one, 1);
+    CHECK(strcmp(s_list.nets[0].password, "pb") == 0, "the next keeps its password");
+    CHECK(s_list.nets[0].hidden, "and its hidden flag");
+    CHECK(!fake_get("wifi_channel"), "a new first network drops the channel");
+
+    CHECK(wifi_known_forget("B"), "forget the only one");
+    CHECK(load() == 0, "nothing left");
+    CHECK(!fake_get("ssid") && !fake_get("password") && !fake_get("wifi_others"),
+          "no key left behind");
+    CHECK(fake_get("access_token") != NULL, "the pairing is kept");
+    CHECK(!wifi_known_forget(NULL), "no name refused");
+}
+
 int main(void) {
     wifi_known_init();
+    test_forget();
     test_empty_and_round_trip();
     test_legacy_single_network();
     test_remember_reorders_and_caps();

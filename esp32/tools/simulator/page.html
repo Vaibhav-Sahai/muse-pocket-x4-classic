@@ -98,6 +98,8 @@
       <option value="online">Muse connected</option><option value="offline">No Wi-Fi</option>
       <option value="unpaired">Not paired</option></select>
       <button data-do="phone" title="Only when not paired">Phone pairs</button></label>
+    <label class="row"><span>New Wi-Fi</span><input id="network" maxlength="32" value="Phone hotspot">
+      <button id="add-network" title="Only while Settings > Wi-Fi > Add a network waits for the phone">Phone sends it</button></label>
     <label class="row"><span>Battery</span><input id="battery" type="range" min="-1" max="100">
       <output id="battery-text" style="width:52px"></output></label>
     <label class="row"><span>CrossPoint</span><input id="verified" type="checkbox"> verified in the other slot</label>
@@ -155,6 +157,7 @@ addEventListener("blur", () => [...held].forEach(release));
 for (const button of document.querySelectorAll("[data-do]")) button.onclick = () => post(button.dataset.do);
 $("send").onclick = () => post("caption", $("caption").value);
 $("name").onchange = () => post("name", $("name").value);
+$("add-network").onclick = () => post("network", $("network").value);
 $("link").onchange = () => post("link/" + $("link").value);
 $("battery").onchange = () => post("battery/" + $("battery").value);
 $("battery").oninput = showBattery;

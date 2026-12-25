@@ -56,7 +56,9 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | File | Lines | Job |
 | --- | --- | --- |
 | `wifi_mgr.c`, `.h` | 625 | Scan, join, reconnect |
-| `wifi_known.c`, `.h` | 339 | Remembers up to 8 networks |
+| `wifi_known.c`, `.h` | 356 | Remembers up to 8 networks |
+| `wifi_setup.c`, `.h` | 321 | The reader's own Wi-Fi and the phone page that adds a network |
+| `wifi_setup_page.c`, `.h` | 163 | Reads that page's form and answers its name lookups. No ESP-IDF calls, so it is tested on a computer |
 
 ### Connection to Muse, commands and images
 
@@ -175,6 +177,15 @@ Image, `display.draw_url`:
 3. `pocket_actions.cpp: open_quotes` → `pocket_quotes.h: pocket_quote_next`: pick one.
 4. `pocket_render.cpp: notify` → `render_task` → `pocket_screens.cpp: compose` → `pocket_render.cpp: encode` → panel driver.
 
+### Settings > Wi-Fi to a new network
+
+1. `pocket_buttons.cpp: wifi_controls` → `pocket_actions.cpp: ask_wifi` → `app.c: pocket_wifi_request`: starts `wifi_request_task`.
+2. `app.c: add_wifi_with_gate_held`: disconnect from Muse and look for networks nearby.
+3. `wifi_setup.c: wifi_setup_run`: open the reader's own Wi-Fi, serve the page, wait for the phone.
+4. `wifi_known.c: wifi_known_remember`: save what the phone sent.
+5. `app.c: switch_wifi_with_gate_held` → `join_when_nearby`: join it, or go back to a saved network.
+6. At each step, `pocket_status.cpp: pocket_wifi_show` takes a copy of the list and the state, and redraws.
+
 ## I want to change X
 
 | Change | Where |
@@ -184,6 +195,8 @@ Image, `display.draw_url`:
 | What a button does | All but Power, taps and holds: `pocket_buttons.cpp: current_controls`, which also sets their icons. The long press that is Confirm: `keep_pressing`, same file. Power: `input_task`, same file. Pairing and setup with Side Left: `app.c: on_button_short_press` and `on_button_long_press` |
 | An icon | The picture: `pocket_icons.h`. Where it sits: `BACK_X` and its neighbours in `pocket_ui.h` |
 | What a settings row does | `pocket_actions.cpp: activate_settings_row` |
+| The Wi-Fi screen | `pocket_screens.cpp: compose_wifi` and `compose_setup_wifi`. What it does: `app.c: wifi_request_task` |
+| The phone page for a new network | `wifi_setup.c: send_form` |
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |
 | Pomodoro lengths | `pocket_pomodoro.h` |
@@ -216,6 +229,7 @@ The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the messa
 | `render_task` | Draws. After startup, only this task talks to the panel |
 | `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast and battery timers |
 | Main task (`app_run`) and the phone setup tasks | Set connection state |
+| Wi-Fi request task (`wifi_request_task`), one at a time | Shows the Wi-Fi screen's list and progress, and sets connection state |
 | Muse connection task (`noise_ctrl_task`) | Sets connection state, name and caption |
 | Image task (`fetch_task`) | Delivers a new character |
 | Side Left task (`button_task`) | Shows a toast |

@@ -42,6 +42,8 @@
 #include "config_store.h"
 #include "wifi_mgr.h"
 #include "wifi_known.h"
+#include "wifi_setup.h"
+#include "wifi_setup_page.h"
 #include "customer_product_info.h"
 #include "ble_server.h"
 #include "factory_test.h"
@@ -60,6 +62,11 @@ static const char *HEARTBEAT_TAG = "link.heartbeat";
 #define WIFI_CONNECT_TIMEOUT_MS 60000
 #define WIFI_CHANNEL_KEY        "wifi_channel"
 #define WIFI_CHANNEL_VALUE_BYTES 4
+#define WIFI_PICK_TIMEOUT_MS    30000   // looking for a network picked in Settings
+#define WIFI_PICK_TRY_MS        20000   // one try at joining it
+#define WIFI_NEW_TIMEOUT_MS     120000  // for one just added: time to turn a hotspot on
+#define WIFI_REJOIN_TIMEOUT_MS  30000
+#define WIFI_SETUP_TIMEOUT_MS   (5 * 60 * 1000)
 #define WIFI_JOIN_TRIES         3       // saved networks tried per join
 #define WIFI_JOIN_TRY_MIN_MS    8000    // each one's share of the timeout, at least
 #define WIFI_JOIN_SCAN_MAX      40      // as many networks as a scan reports
@@ -1884,6 +1891,277 @@ static void *psram_malloc(size_t sz) {
     return p;
 }
 
+// Just joined: says so and saves the channel, which makes the next join quicker.
+static void note_wifi_joined(const char *ssid) {
+    ui_set_wifi(ssid);
+    led_status_set_state(LED_STATE_WIFI_CONNECTED);
+    if (!CONFIG_HOMEHUB_WIFI_SSID[0]) persist_connected_wifi_channel();
+}
+
+static void connect_muse_with_gate_held(void) {
+    bool connected = false;
+    // false: use the stored token, and let a 401 refresh it if the server disagrees.
+    if (ensure_access_token_ready_with_gate_held(false, true)) {
+        // Before the connect, so it can't cover the session's own state.
+        led_status_set_state(LED_STATE_AUTH_OK);
+        connected = connect_preferred_vm_with_gate_held(0);
+    }
+    if (!connected) led_status_set_state(LED_STATE_ERROR);
+}
+
+// ---- Settings > Wi-Fi -------------------------------------------------------
+// pocket_wifi_request() starts one task per request, and s_wifi_busy keeps it to one at a
+// time. Whoever set s_wifi_busy owns s_wifi_view.
+
+typedef struct {
+    int request;
+    char ssid[WIFI_KNOWN_SSID_MAX + 1];
+} wifi_request_t;
+
+static atomic_bool s_wifi_busy = ATOMIC_VAR_INIT(false);
+static atomic_bool s_wifi_stop = ATOMIC_VAR_INIT(false);
+// The start-up join uses the radio without the gate, so that a setup reset needn't wait for it.
+static atomic_bool s_startup_over = ATOMIC_VAR_INIT(false);
+static pocket_wifi_t s_wifi_view;
+_Static_assert(POCKET_WIFI_MAX == WIFI_KNOWN_MAX, "the screen has room for every saved network");
+
+static void wifi_view_show(pocket_wifi_stage_t stage, const char *line) {
+    s_wifi_view.stage = stage;
+    snprintf(s_wifi_view.line, sizeof(s_wifi_view.line), "%s", line);
+    pocket_wifi_show(&s_wifi_view);
+}
+
+static void wifi_view_reload(void) {
+    wifi_known_list_t *list = malloc(sizeof(*list));
+    if (!list) return;
+    s_wifi_view.count = wifi_known_load(list);
+    memset(s_wifi_view.names, 0, sizeof(s_wifi_view.names));
+    for (int i = 0; i < list->count; i++) {
+        strcpy(s_wifi_view.names[i], list->nets[i].ssid);
+    }
+    wifi_known_wipe(list);
+    free(list);
+    s_wifi_view.current[0] = '\0';
+    if (wifi_mgr_is_connected()) {
+        snprintf(s_wifi_view.current, sizeof(s_wifi_view.current), "%.32s", s_ui_wifi);
+    }
+}
+
+// Muse before the Wi-Fi under it, as when the setup is reset.
+static void go_offline_with_gate_held(void) {
+    disconnect_vm_transports();
+    wifi_mgr_disconnect();
+    ui_set_wifi(NULL);
+    led_status_set_state(LED_STATE_WS_DISCONNECTED);
+}
+
+// After a change that left the reader offline: back to whichever saved network is in range.
+static void rejoin_with_gate_held(void) {
+    char joined[WIFI_KNOWN_SSID_MAX + 1];
+    if (join_saved_networks(WIFI_REJOIN_TIMEOUT_MS, JOIN_ANY, true, joined)
+        == APP_WIFI_JOINED) {
+        note_wifi_joined(joined);
+        connect_muse_with_gate_held();
+    } else {
+        led_status_set_state(LED_STATE_ERROR);
+    }
+}
+
+// Looks for one saved network until it appears, and joins it. A phone's hotspot can take a
+// while: its owner has to leave the setup page and turn it on. Gives up after three failed
+// joins, which mean a wrong password far more often than a bad signal.
+static app_wifi_join_t join_when_nearby(const char *ssid, int timeout_ms, char *joined) {
+    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    wifi_known_list_t *list = malloc(sizeof(*list));
+    wifi_scan_entry_t *seen = malloc(WIFI_JOIN_SCAN_MAX * sizeof(*seen));
+    app_wifi_join_t result = APP_WIFI_NOT_NEARBY;
+    int failures = 0;
+    int k = -1;
+    joined[0] = '\0';
+    if (list && seen && wifi_known_load(list) > 0) k = find_saved_network(list, ssid);
+    while (k >= 0 && join_ms_left(deadline) > 0 && !atomic_load(&s_wifi_stop)) {
+        const char *found = NULL;
+        int hidden = 0;
+        int n = join_scan(deadline, seen, 0, NULL);
+        for (int i = 0; i < n && !found; i++) {
+            if (strcmp(seen[i].ssid, ssid) == 0) found = seen[i].ssid;
+        }
+        for (int i = 0; i < n && !found; i++) {
+            if (wifi_page_same_name(ssid, seen[i].ssid)) found = seen[i].ssid;
+        }
+        if (!found && !atomic_load(&s_wifi_stop)) { // perhaps it hides its name
+            hidden = 1;
+            if (join_scan(deadline, seen, 0, ssid) > 0) found = ssid;
+        }
+        if (found && !atomic_load(&s_wifi_stop)) {
+            bool renamed = strcmp(found, ssid) != 0;
+            if (renamed) snprintf(list->nets[k].ssid, sizeof(list->nets[k].ssid), "%s", found);
+            if (join_saved_network(list, k, WIFI_PICK_TRY_MS, true, hidden, joined)) {
+                // Saved as it was typed until now; from here on as it is.
+                if (renamed && wifi_known_remember(joined, list->nets[k].password, hidden)) {
+                    wifi_known_forget(ssid);
+                }
+                result = APP_WIFI_JOINED;
+                break;
+            }
+            if (renamed) snprintf(list->nets[k].ssid, sizeof(list->nets[k].ssid), "%s", ssid);
+            result = APP_WIFI_FAILED;
+            if (++failures == 3) break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (list) wifi_known_wipe(list);
+    free(list);
+    free(seen);
+    return result;
+}
+
+// Joins the network and then Muse; if it can't, goes back to one that works.
+static void switch_wifi_with_gate_held(const char *ssid, int timeout_ms) {
+    char line[sizeof(s_wifi_view.line)];
+    char joined[WIFI_KNOWN_SSID_MAX + 1];
+    snprintf(line, sizeof(line), "Joining %s", ssid);
+    wifi_view_show(POCKET_WIFI_CAN_STOP, line);
+    go_offline_with_gate_held();
+    s_wifi_view.current[0] = '\0';
+    app_wifi_join_t result = join_when_nearby(ssid, timeout_ms, joined);
+    if (result == APP_WIFI_JOINED) {
+        note_wifi_joined(joined);
+        wifi_view_reload();
+        wifi_view_show(POCKET_WIFI_WORKING, "Connecting to Muse");
+        connect_muse_with_gate_held();
+        wifi_view_show(POCKET_WIFI_WORKING, "");
+        return;
+    }
+    wifi_view_show(POCKET_WIFI_WORKING, "Going back to a saved network");
+    rejoin_with_gate_held();
+    wifi_view_show(POCKET_WIFI_WORKING, atomic_load(&s_wifi_stop)       ? ""
+                                        : result == APP_WIFI_FAILED ? "Could not join: wrong password?"
+                                                                    : "That network is not nearby");
+}
+
+static void show_setup_wifi(const char *password) {
+    snprintf(s_wifi_view.password, sizeof(s_wifi_view.password), "%s", password);
+    wifi_view_show(POCKET_WIFI_CAN_STOP, "");
+}
+
+static void add_wifi_with_gate_held(void) {
+    char ssid[WIFI_KNOWN_SSID_MAX + 1];
+    char password[WIFI_KNOWN_PASS_MAX + 1];
+    wifi_view_show(POCKET_WIFI_CAN_STOP, "Opening the setup Wi-Fi");
+    // The radio can only be on one channel, and without Muse there is memory for the page.
+    go_offline_with_gate_held();
+    s_wifi_view.current[0] = '\0';
+    wifi_scan_entry_t *nearby = malloc(WIFI_JOIN_SCAN_MAX * sizeof(*nearby));
+    int n = nearby ? join_scan(esp_timer_get_time() + 8 * 1000000LL, nearby, 0, NULL) : 0;
+    heap_snapshot("before setup wifi");
+    wifi_setup_result_t result = wifi_setup_run(nearby, n < 0 ? 0 : n, WIFI_SETUP_TIMEOUT_MS,
+                                                &s_wifi_stop, show_setup_wifi, ssid, password);
+    free(nearby);
+    memset(s_wifi_view.password, 0, sizeof(s_wifi_view.password));
+    if (result == WIFI_SETUP_ENTERED) {
+        // Saved before it is joined: a hotspot that is off now can be picked later.
+        bool saved = wifi_known_remember(ssid, password, -1);
+        memset(password, 0, sizeof(password));
+        if (saved) {
+            wifi_view_reload();
+            switch_wifi_with_gate_held(ssid, WIFI_NEW_TIMEOUT_MS);
+            return;
+        }
+    }
+    wifi_view_show(POCKET_WIFI_WORKING, "Going back to a saved network");
+    rejoin_with_gate_held();
+    wifi_view_show(POCKET_WIFI_WORKING, result == WIFI_SETUP_ENTERED     ? "Could not save the network"
+                                        : result == WIFI_SETUP_FAILED    ? "Could not open the setup Wi-Fi"
+                                        : result == WIFI_SETUP_TIMED_OUT ? "Nothing was entered"
+                                                                         : "");
+}
+
+static void forget_wifi_with_gate_held(const char *ssid) {
+    bool current = strcmp(ssid, s_wifi_view.current) == 0;
+    wifi_view_show(POCKET_WIFI_WORKING, "Forgetting it");
+    if (!wifi_known_forget(ssid)) {
+        wifi_view_show(POCKET_WIFI_WORKING, "Could not forget it");
+        return;
+    }
+    if (current) {
+        go_offline_with_gate_held();
+        wifi_view_reload();
+        wifi_view_show(POCKET_WIFI_WORKING, "Looking for another network");
+        rejoin_with_gate_held();
+    }
+    wifi_view_show(POCKET_WIFI_WORKING, "");
+}
+
+static void wifi_request_task(void *arg) {
+    wifi_request_t *request = arg;
+    // The start-up join or a token refresh may be using the network.
+    bool ours = false;
+    for (bool told = false; !atomic_load(&s_wifi_stop); told = true) {
+        ours = atomic_load(&s_startup_over) && xSemaphoreTake(s_operation_gate, 0) == pdTRUE;
+        if (ours) break;
+        if (!told) wifi_view_show(POCKET_WIFI_CAN_STOP, "Waiting for the last connection try");
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    if (ours) {
+        wifi_view_reload(); // the start-up join may have changed it
+        switch (request->request) {
+        case POCKET_WIFI_JOIN:
+            switch_wifi_with_gate_held(request->ssid, WIFI_PICK_TIMEOUT_MS);
+            break;
+        case POCKET_WIFI_FORGET:
+            forget_wifi_with_gate_held(request->ssid);
+            break;
+        case POCKET_WIFI_ADD:
+            add_wifi_with_gate_held();
+            break;
+        }
+        operation_gate_give();
+    } else {
+        s_wifi_view.line[0] = '\0';
+    }
+    heap_snapshot("after wifi request");
+    free(request);
+    wifi_view_reload();
+    s_wifi_view.stage = POCKET_WIFI_IDLE;
+    pocket_wifi_show(&s_wifi_view);
+    atomic_store(&s_wifi_busy, false);
+    vTaskDelete(NULL);
+}
+
+// Runs on the task that reads the buttons, so only the list, which is quick, is read here.
+int pocket_wifi_request(int request, const char *name) {
+    if (!config_setup_complete() || !config_is_provisioned()) return POCKET_WIFI_NOT_PAIRED;
+    if (atomic_exchange(&s_wifi_busy, true)) {
+        // The list is up to date already: the task shows every change.
+        return request == POCKET_WIFI_LIST ? POCKET_WIFI_OK : POCKET_WIFI_BUSY;
+    }
+    if (request == POCKET_WIFI_LIST) {
+        wifi_view_reload();
+        wifi_view_show(POCKET_WIFI_IDLE, "");
+        atomic_store(&s_wifi_busy, false);
+        return POCKET_WIFI_OK;
+    }
+    atomic_store(&s_wifi_stop, false);
+    wifi_request_t *args = calloc(1, sizeof(*args));
+    if (args) {
+        args->request = request;
+        snprintf(args->ssid, sizeof(args->ssid), "%s", name ? name : "");
+        // An internal stack: the task reads and writes NVS.
+        if (xTaskCreate(wifi_request_task, "wifi_request", 8192, args, 4, NULL) == pdPASS) {
+            return POCKET_WIFI_OK;
+        }
+    }
+    ESP_LOGE(TAG, "no memory for a wifi request");
+    free(args);
+    atomic_store(&s_wifi_busy, false);
+    return POCKET_WIFI_BUSY;
+}
+
+void pocket_wifi_stop(void) {
+    atomic_store(&s_wifi_stop, true);
+}
+
 void app_run(void) {
     cJSON_Hooks hooks = { .malloc_fn = psram_malloc, .free_fn = free };
     cJSON_InitHooks(&hooks);
@@ -2078,27 +2356,12 @@ void app_run(void) {
                                               joined) == APP_WIFI_JOINED;
         }
         if (wifi_joined) {
-            ui_set_wifi(joined);
-            led_status_set_state(LED_STATE_WIFI_CONNECTED);
-            if (!ovr_ssid[0]) {
-                persist_connected_wifi_channel();
-            }
+            note_wifi_joined(joined);
             if (config_is_provisioned()) {
                 ESP_LOGI(TAG, "found device credentials in NVS, fetching leased VM");
-                bool connected = false;
                 if (operation_gate_take(portMAX_DELAY, "boot VM connect")) {
-                    // Was `true` (force a refresh on every boot). Now lazy: use
-                    // the stored token and let the 401 path below refresh it if
-                    // the server disagrees.
-                    if (ensure_access_token_ready_with_gate_held(false, true)) {
-                        // Before the connect, so it can't cover the session's own state.
-                        led_status_set_state(LED_STATE_AUTH_OK);
-                        connected = connect_preferred_vm_with_gate_held(0);
-                    }
+                    connect_muse_with_gate_held();
                     operation_gate_give();
-                }
-                if (!connected) {
-                    led_status_set_state(LED_STATE_ERROR);
                 }
             } else {
                 if (s_ble_started) {
@@ -2110,9 +2373,15 @@ void app_run(void) {
         } else {
             led_status_set_state(LED_STATE_ERROR);
         }
+    } else if (setup_complete) {
+        // Paired, and every network was forgotten: Settings > Wi-Fi can add one.
+        ESP_LOGI(TAG, "no saved wifi network");
+        led_status_set_state(LED_STATE_ERROR);
     } else {
         ESP_LOGI(TAG, "no wifi creds, waiting for BLE provision");
     }
+
+    atomic_store(&s_startup_over, true);
 
     // Heartbeat: log full state every 5 s so we can tell where we're stuck.
     stack_monitor_t stack = STACK_MONITOR_INIT;

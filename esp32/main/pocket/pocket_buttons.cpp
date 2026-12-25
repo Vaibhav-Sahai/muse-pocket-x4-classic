@@ -1,6 +1,7 @@
 // Reads the buttons and the battery gauge, and decides what each press does.
 #include "pocket_ui.h"
 #include "pocket.h"
+#include <cstring>
 
 namespace pocket_ui {
 namespace {
@@ -16,6 +17,13 @@ bool i2c_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *data, size_t n)
 
 void move_row(int step) {
     update([&] { selected_row = (selected_row + step + MENU_ROWS) % MENU_ROWS; });
+}
+
+void move_network(int step) {
+    update([&] {
+        int rows = wifi.count + 1;
+        selected_network = (selected_network + step + rows) % rows;
+    });
 }
 
 void move_app(int step) {
@@ -93,6 +101,31 @@ controls_t settings_controls() {
     return controls;
 }
 
+controls_t wifi_controls() {
+    controls_t controls = {tap(POCKET_ICON_BACK, close_wifi), {}, {}, {}, {}, {}};
+    if (wifi.stage == POCKET_WIFI_CAN_STOP) {
+        controls.back.tap = stop_wifi;
+    }
+    if (wifi.password[0]) { // the phone has the next step
+        return controls;
+    }
+    controls.up = tap(POCKET_ICON_UP, [] { move_network(-1); });
+    controls.down = tap(POCKET_ICON_DOWN, [] { move_network(+1); });
+    if (wifi.stage != POCKET_WIFI_IDLE) {
+        return controls;
+    }
+    if (selected_network >= wifi.count) {
+        controls.confirm = tap(POCKET_ICON_PLUS, [] { ask_wifi(POCKET_WIFI_ADD); });
+        return controls;
+    }
+    controls.confirm = {POCKET_ICON_CHECK, [] { ask_wifi(POCKET_WIFI_JOIN); },
+                        [] { ask_wifi(POCKET_WIFI_FORGET); }, "Keep holding to forget it"};
+    if (strcmp(wifi.names[selected_network], wifi.current) == 0) {
+        controls.confirm.tap = [] { show_toast("Already connected to it"); };
+    }
+    return controls;
+}
+
 controls_t history_controls() {
     controls_t controls = {tap(POCKET_ICON_BACK, go_back), {}, {}, {}, {}, {}};
     if (history_age + 1 < caption_history.count) {
@@ -122,7 +155,7 @@ controls_t history_controls() {
 controls_t current_controls() {
     const control_t back = tap(POCKET_ICON_BACK, go_back);
     if (settings_open) {
-        return settings_controls();
+        return wifi_open ? wifi_controls() : settings_controls();
     }
     switch (current_view) {
     case VIEW_APPS:
@@ -182,7 +215,10 @@ struct meaning_t {
 meaning_t meaning_of(int button) {
     Locked hold;
     controls_t controls = current_controls();
-    int row = settings_open ? selected_row : current_view == VIEW_APPS ? selected_app : 0;
+    int row = settings_open && wifi_open  ? wifi_changes * (POCKET_WIFI_MAX + 1) + selected_network
+              : settings_open             ? selected_row
+              : current_view == VIEW_APPS ? selected_app
+                                          : 0;
     switch (button) {
     case BUTTON_BACK:
         return {controls.back, row};

@@ -34,7 +34,7 @@ void step_refresh(int step) {
 }
 
 void activate_settings_row() {
-    bool go_to_sleep = false, settings_changed = false;
+    bool go_to_sleep = false, settings_changed = false, show_wifi = false;
     {
         Locked hold;
         switch (selected_row) {
@@ -45,6 +45,9 @@ void activate_settings_row() {
         case ROW_HAND:
             left_handed = !left_handed;
             settings_changed = true;
+            break;
+        case ROW_WIFI:
+            show_wifi = true;
             break;
         case ROW_SLEEP:
             go_to_sleep = true;
@@ -57,6 +60,10 @@ void activate_settings_row() {
     }
     if (go_to_sleep) {
         sleep_now();
+        return;
+    }
+    if (show_wifi) {
+        open_wifi();
         return;
     }
     if (settings_changed) {
@@ -152,6 +159,50 @@ void open_settings() {
     });
 }
 
+void open_wifi() {
+    if (pocket_wifi_request(POCKET_WIFI_LIST, nullptr) == POCKET_WIFI_NOT_PAIRED) {
+        show_toast("Pair with Muse first");
+        return;
+    }
+    update([&] {
+        wifi_open = true;
+        selected_network = 0;
+        force_full = true;
+    });
+}
+
+void close_wifi() { // back to Settings; what was started goes on
+    update([&] {
+        wifi_open = false;
+        force_full = true;
+    });
+}
+
+void stop_wifi() {
+    pocket_wifi_stop();
+    update([&] {
+        wifi.stage = POCKET_WIFI_WORKING;
+        snprintf(wifi.line, sizeof(wifi.line), "Stopping");
+        if (wifi.password[0]) {
+            wifi.password[0] = 0;
+            force_full = true;
+        }
+    });
+}
+
+// Join or forget the highlighted network, or add one.
+void ask_wifi(int request) {
+    char name[sizeof(wifi.names[0])] = "";
+    locked([&] {
+        if (selected_network < wifi.count) {
+            snprintf(name, sizeof(name), "%s", wifi.names[selected_network]);
+        }
+    });
+    if (pocket_wifi_request(request, name) != POCKET_WIFI_OK) {
+        show_toast("Busy - try again in a moment");
+    }
+}
+
 void open_apps() {
     update([&] {
         current_view = VIEW_APPS;
@@ -196,6 +247,7 @@ void go_back() {
         bool to_apps = back_to_apps;
         back_to_apps = false;
         settings_open = false;
+        wifi_open = false;
         current_view = to_apps ? VIEW_APPS : VIEW_MAIN;
         active_app = -1;
         app_text[0] = 0;
