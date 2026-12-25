@@ -52,6 +52,10 @@ void activate_settings_row() {
         case ROW_SLEEP:
             go_to_sleep = true;
             break;
+        case ROW_AUTO_SLEEP:
+            auto_sleep = !auto_sleep;
+            settings_changed = true;
+            break;
         case ROW_RECOVERY: // Recovery requires a deliberate hold, never a tap.
             snprintf(toast, sizeof(toast), "Hold for 3 seconds to return");
             toast_until_us = esp_timer_get_time() + TOAST_US;

@@ -344,7 +344,7 @@ bool read_controls(int64_t now) {
     return any;
 }
 
-// Whether nobody has used the reader for IDLE_SLEEP_US. What must not be cut short counts as
+// Whether nobody has used the reader for IDLE_SLEEP_US, if it is set to sleep then. What must not be cut short counts as
 // use: a Pomodoro that is running or paused (sleep would lose its time), a phone that is
 // pairing, and a change of Wi-Fi.
 bool idle_too_long(bool button_down, int64_t now) {
@@ -353,7 +353,7 @@ bool idle_too_long(bool button_down, int64_t now) {
                 pomodoro.phase == POCKET_POMO_PAUSED ||
                 state == LED_STATE_BLE_CONNECTED || state == LED_STATE_PAIRING_CONFIRM_REQUIRED ||
                 wifi.stage != POCKET_WIFI_IDLE;
-    if (button_down || busy) {
+    if (button_down || busy || !auto_sleep) {
         last_used_us = now;
     }
     return now - last_used_us >= IDLE_SLEEP_US;

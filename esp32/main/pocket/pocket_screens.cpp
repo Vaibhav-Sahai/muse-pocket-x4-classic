@@ -222,11 +222,12 @@ void compose() {
         snprintf(rows[ROW_HAND], 64, "Hand: %s", left_handed ? "left" : "right");
         snprintf(rows[ROW_WIFI], 64, "Wi-Fi");
         snprintf(rows[ROW_SLEEP], 64, "Sleep");
+        snprintf(rows[ROW_AUTO_SLEEP], 64, "Auto sleep: %s", auto_sleep ? "on" : "off");
         snprintf(rows[ROW_RECOVERY], 64, "%s",
                  recovery ? "Return to CrossPoint" : "CrossPoint not verified");
         const pocket_icon_t icons[MENU_ROWS] = {POCKET_ICON_AGAIN, POCKET_ICON_HAND,
                                                 POCKET_ICON_WIFI, POCKET_ICON_MOON,
-                                                POCKET_ICON_LEAVE};
+                                                POCKET_ICON_CLOCK, POCKET_ICON_LEAVE};
         for (int i = 0; i < MENU_ROWS; ++i) {
             int y = 306 + i * 72; // below the Settings graphic
             if (i == selected_row) {

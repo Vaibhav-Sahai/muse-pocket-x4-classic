@@ -68,8 +68,8 @@ constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a reque
 constexpr int BACK_X = 88, CONFIRM_X = 179, LEFT_X = 302, RIGHT_X = 393;
 constexpr int SIDE_Y = 242, POWER_Y = 65;
 
-constexpr int MENU_ROWS = 5, ROW_REFRESH = 0, ROW_HAND = 1, ROW_WIFI = 2, ROW_SLEEP = 3,
-              ROW_RECOVERY = 4;
+constexpr int MENU_ROWS = 6, ROW_REFRESH = 0, ROW_HAND = 1, ROW_WIFI = 2, ROW_SLEEP = 3,
+              ROW_AUTO_SLEEP = 4, ROW_RECOVERY = 5;
 
 enum view_t {
     VIEW_MAIN,
@@ -102,6 +102,7 @@ extern SemaphoreHandle_t lock_, image_done;
 extern TaskHandle_t renderer;
 extern uint8_t *canvas, *avatar, *frame, *shown;
 extern bool custom_avatar, settings_open, left_handed, sleeping;
+extern bool auto_sleep; // a setting: sleep after IDLE_SLEEP_US
 extern bool recovery;
 extern bool force_full; // redraw everything now, with a full refresh
 extern bool new_words;  // the title or status changed: a fast refresh would leave the old one showing
