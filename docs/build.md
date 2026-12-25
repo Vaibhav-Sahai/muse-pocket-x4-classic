@@ -44,6 +44,26 @@ yes, it goes into `.env` in this folder, unencrypted. Git ignores that file and 
 your user account can read it. To use another token or stop remembering it, edit or
 delete `.env`.
 
+## Or download the build
+
+GitHub builds the firmware after every change to `main`. This saves you Docker and the
+build, but you still add your token on your own computer:
+
+1. Open the [latest runs on main](https://github.com/Vaibhav-Sahai/muse-pocket-x4-classic/actions/workflows/pocket.yml?query=branch%3Amain+is%3Asuccess),
+   choose the top one and follow **Download the firmware** in its summary. You need to be
+   signed in to GitHub. Downloads disappear after 90 days.
+2. In your copy of this repository, add your token to it. Use the name of the file you
+   downloaded:
+
+   ```sh
+   python3 esp32/tools/pocket/package_private.py \
+     ~/Downloads/muse-pocket-COMMIT-no-token.bin artifacts/muse-pocket-COMMIT.bin
+   ```
+
+The new file contains your token, so keep it private. The download shows a neutral icon
+instead of Jollybot until Muse sends its character, because Jollybot is Meta's. Pull
+requests get a download too: install one only if you trust its code.
+
 ## Change the plushie
 
 Until Muse sends its character, the reader shows a plushie, and the same one asleep

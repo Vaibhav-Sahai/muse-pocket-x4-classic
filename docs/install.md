@@ -10,7 +10,7 @@ Get CrossPoint and its current installation instructions from the
 Never install this image on another reader: the wiring, panel probe and pinned
 recovery image all differ.
 
-Keep the reader charged during updates. Use the [private app image you built](build.md),
+Keep the reader charged during updates. Use the [private app image you made](build.md),
 not a bootloader, partition table, merged flash image or someone else's binary.
 Leave the bootloader, partition table, eFuses, stock calibration and pairing
 storage alone.

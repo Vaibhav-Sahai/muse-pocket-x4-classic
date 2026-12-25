@@ -88,3 +88,36 @@ jobs:
           source "$IDF_PATH/export.sh"
           cd esp32
           python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Build the download
+        # Last, so that only firmware that passed every check is offered. Without Jollybot,
+        # which is not ours to hand out: see NOTICE. Only that picture is compiled again.
+        id: download
+        shell: bash
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          source "$IDF_PATH/export.sh"
+          rm -f esp32/avatar/plushie.inc
+          esp32/tools/pocket/build-classic.sh
+          file="artifacts/muse-pocket-${COMMIT::7}-no-token.bin"
+          mkdir -p artifacts
+          cp esp32/build-xteink-classic-s3/muse-gadget.bin "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: firmware
+        with:
+          path: ${{ steps.download.outputs.file }}
+          archive: false
+          if-no-files-found: error
+      - name: Link to the download
+        shell: bash
+        env:
+          FILE: ${{ steps.download.outputs.file }}
+          URL: ${{ steps.firmware.outputs.artifact-url }}
+        run: |
+          {
+            printf '\n[Download the firmware](%s) (needs a GitHub login)\n\n' "$URL"
+            printf 'It cannot pair until you [add your token](%s/%s/blob/main/docs/build.md#or-download-the-build).\n\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY"
+            printf 'SHA256: `%s`\n' "$(sha256sum "$FILE" | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"

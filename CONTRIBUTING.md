@@ -35,8 +35,9 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 The Pocket CI workflow builds the X4 Classic and runs the focused,
-simulator and SDK host tests without an SDK token. Do not put user credentials into CI or upload packaged private firmware
-as an Actions artifact. Changes that need hardware should say which panel was
+simulator and SDK host tests without an SDK token. If they pass, it uploads that firmware,
+[without a token](docs/build.md#or-download-the-build). Do not put user credentials into CI or
+upload packaged private firmware as an Actions artifact. Changes that need hardware should say which panel was
 tested and whether the evidence is a log, a photo or a user's confirmation.
 
 ## Before opening an issue or pull request

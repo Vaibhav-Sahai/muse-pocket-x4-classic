@@ -264,6 +264,6 @@ cd esp32 && python3 -m unittest discover -s tests -p 'test_*.py'
 
 **Renames can fail SDK tests.** Several of them search the SDK source for exact function names. No test looks for names inside the Pocket screen code.
 
-**CI is the only place that builds the real firmware automatically.** It runs on pull requests and on pushes to `main`. In the log, the build step prints the firmware size, and "Resolved build settings" prints a "Settings fingerprint". If it changes and you did not mean to change a setting, find out why.
+**CI is the only place that builds the real firmware automatically.** It runs on pull requests and on pushes to `main`, and offers the result, without a token, as a [download](build.md#or-download-the-build). In the log, the build step prints the firmware size, and "Resolved build settings" prints a "Settings fingerprint". If it changes and you did not mean to change a setting, find out why.
 
 None of this replaces trying the change on a reader. The simulator shows layout, ghosting and sleep as an estimate; how they really look, button feel and Bluetooth pairing only show up on the reader.
