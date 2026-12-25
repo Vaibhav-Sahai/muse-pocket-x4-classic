@@ -30,6 +30,7 @@ typedef enum {
     POCKET_ICON_COG, // Settings
     POCKET_ICON_HAND, // the hand that holds the reader
     POCKET_ICON_MOON, // sleep
+    POCKET_ICON_WIFI, // Wi-Fi, and the network in use
     POCKET_ICON_COUNT,
 } pocket_icon_t;
 
@@ -442,5 +443,22 @@ static const char pocket_icons[POCKET_ICON_COUNT - 1][POCKET_ICON_SIZE][POCKET_I
         "..##########..",
         "...########...",
         ".....####.....",
+    },
+    {
+        // WIFI
+        "..............",
+        "...########...",
+        ".############.",
+        "####......####",
+        "##..........##",
+        "....######....",
+        "..##########..",
+        "..###....###..",
+        "..............",
+        ".....####.....",
+        "....######....",
+        ".....####.....",
+        "......##......",
+        "..............",
     },
 };

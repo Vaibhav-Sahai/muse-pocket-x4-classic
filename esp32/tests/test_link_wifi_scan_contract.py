@@ -148,7 +148,9 @@ class LinkWifiScanContractTest(unittest.TestCase):
         self.assertGreaterEqual(restore.count("config_erase_key(WIFI_CHANNEL_KEY)"), 2)
         self.assertIn("wifi_mgr_get_connected_channel", persist)
         self.assertIn("strcmp(current, value) == 0", persist)
-        self.assertGreaterEqual(body.count("persist_connected_wifi_channel()"), 1)
+        joined = _function_body(source, "static void note_wifi_joined(")
+        self.assertIn("persist_connected_wifi_channel()", joined)
+        self.assertIn("note_wifi_joined(joined)", body)
 
     def test_unpaired_boot_and_mobile_share_one_background_scan(self) -> None:
         source = APP_C.read_text()

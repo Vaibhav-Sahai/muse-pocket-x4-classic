@@ -44,6 +44,77 @@ void draw_selection(int y, int height) {
     rect(40, y, W - 80, 3, 0);
     rect(40, y + height, W - 80, 3, 0);
 }
+
+// A network's name in the letters the font has. Each other character becomes one question
+// mark, except the curly apostrophe that iPhones put in "Ana's iPhone". Names too long for the
+// row end in dots.
+void network_name(const char *name, char *out, size_t size) {
+    size_t n = 0;
+    for (; *name && n + 1 < size; ++name) {
+        unsigned char ch = *name;
+        if (strncmp(name, "\xe2\x80\x98", 3) == 0 || strncmp(name, "\xe2\x80\x99", 3) == 0) {
+            ch = '\'';
+        }
+        if ((ch & 0xc0) != 0x80) { // not the rest of a character already counted
+            out[n++] = ch < 127 ? ch : '?';
+        }
+    }
+    out[n] = 0;
+    if (*name && n >= 2) {
+        memcpy(out + n - 2, "..", 2);
+    }
+}
+
+void compose_setup_wifi() {
+    centred("Add network", 52, 4);
+    text("1. On your phone, join this Wi-Fi", 36, 130, 2);
+    centred(POCKET_WIFI_SETUP_NAME, 166, 4);
+    text("with this password", 72, 220, 2);
+    centred(wifi.password, 256, 4);
+    text("2. A page opens. If not, go to", 36, 340, 2);
+    centred(POCKET_WIFI_SETUP_ADDRESS, 376, 4);
+    text("3. Enter the new network there", 36, 460, 2);
+    text("For this phone's own hotspot:", 36, 540, 2);
+    text("enter it there first, then turn", 36, 570, 2);
+    text("the hotspot on. On an iPhone, turn", 36, 600, 2);
+    text("on Maximize Compatibility too.", 36, 630, 2);
+    finish(nullptr);
+}
+
+void compose_wifi() {
+    char name[27], line[64];
+    centred("Wi-Fi", 52, 4);
+    if (wifi.line[0]) {
+        network_name(wifi.line, line, sizeof(line));
+    } else if (wifi.current[0]) {
+        network_name(wifi.current, name, sizeof(name));
+        snprintf(line, sizeof(line), "Joined: %s", name);
+    } else {
+        snprintf(line, sizeof(line), "Not connected");
+    }
+    centred(line, 104, 2);
+    for (int i = 0; i <= wifi.count; ++i) {
+        int y = 146 + i * 62;
+        bool add = i == wifi.count;
+        if (i == selected_network) {
+            draw_selection(y, 48);
+            text(">", 48, y + 13, 3);
+        }
+        if (add) {
+            draw_icon(POCKET_ICON_PLUS, 78, y + 11, 2);
+            text("Add a network", 122, y + 17, 2);
+            continue;
+        }
+        if (strcmp(wifi.names[i], wifi.current) == 0) {
+            draw_icon(POCKET_ICON_WIFI, 78, y + 11, 2);
+        }
+        network_name(wifi.names[i], name, sizeof(name));
+        text(name, 122, y + 17, 2);
+    }
+    finish(wifi.stage == POCKET_WIFI_CAN_STOP                                    ? "Phone hotspot? Keep its screen open"
+           : wifi.stage == POCKET_WIFI_IDLE && selected_network < wifi.count ? "Hold to forget it"
+                                                                                 : nullptr);
+}
 } // namespace
 
 void compose() {
@@ -135,17 +206,27 @@ void compose() {
         finish(nullptr);
         return;
     }
+    if (settings_open && wifi_open) {
+        if (wifi.password[0]) {
+            compose_setup_wifi();
+        } else {
+            compose_wifi();
+        }
+        return;
+    }
     if (settings_open) {
         centred("Settings", 52, 4);
         draw_app_art(POCKET_ART_SETTINGS, (W - 190) / 2, 92, 190);
         char rows[MENU_ROWS][64];
         snprintf(rows[ROW_REFRESH], 64, "Refresh: every %ds", cadence);
         snprintf(rows[ROW_HAND], 64, "Hand: %s", left_handed ? "left" : "right");
+        snprintf(rows[ROW_WIFI], 64, "Wi-Fi");
         snprintf(rows[ROW_SLEEP], 64, "Sleep");
         snprintf(rows[ROW_RECOVERY], 64, "%s",
                  recovery ? "Return to CrossPoint" : "CrossPoint not verified");
         const pocket_icon_t icons[MENU_ROWS] = {POCKET_ICON_AGAIN, POCKET_ICON_HAND,
-                                                POCKET_ICON_MOON, POCKET_ICON_LEAVE};
+                                                POCKET_ICON_WIFI, POCKET_ICON_MOON,
+                                                POCKET_ICON_LEAVE};
         for (int i = 0; i < MENU_ROWS; ++i) {
             int y = 306 + i * 72; // below the Settings graphic
             if (i == selected_row) {

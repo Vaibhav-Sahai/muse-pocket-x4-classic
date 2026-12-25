@@ -279,8 +279,10 @@ int main(void) {
             "atomic_store_explicit(&s_setup_reset_pending, true", defer
         )
         self.assertIn("defer_token_revocation_reset()", ensure)
-        self.assertIn('operation_gate_take(portMAX_DELAY, "boot VM connect")',
-                      app_run)
+        boot_gate = app_run.index('operation_gate_take(portMAX_DELAY, "boot VM connect")')
+        boot_connect = app_run.index("connect_muse_with_gate_held()")
+        self.assertLess(boot_gate, boot_connect)
+        self.assertLess(boot_connect, app_run.index("operation_gate_give()", boot_gate))
         # The token-maintenance call in the heartbeat loop must take the gate
         # non-blocking (timeout 0). Blocking here would let it sit on the gate
         # while a deferred revocation reset is waiting to run. The label is

@@ -30,6 +30,7 @@ Read [README.md](README.md), then the guide relevant to the task:
 | `esp32/main/pocket/pocket_recovery.c` | Check and boot the preserved CrossPoint image |
 | `esp32/main/pocket/pocket_token.c` | Reserved token field patched only in private output |
 | `esp32/main/app.c` | Startup, boot confirmation and custom command handlers |
+| `esp32/main/wifi_setup.c` | The reader's own Wi-Fi and phone page for adding a network |
 | `esp32/main/noise_control.cpp` | Paired Muse protocol, command registration, identity and setup request |
 | `esp32/main/image_fetch.c` | Image download and staged completion |
 | `esp32/components/xteink_epd` | Native ESP-IDF compatibility and FreeInk panel drivers |

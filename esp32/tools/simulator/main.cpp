@@ -12,6 +12,7 @@ extern "C" {
 #include "led_status.h"
 #include "stack_monitor.h"
 }
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -109,6 +110,9 @@ void on_sdk_task(std::function<void()> work) {
     xSemaphoreGive(sdk_wake);
 }
 
+// app.c's view of the Wi-Fi screen, with made-up networks.
+pocket_wifi_t wifi_view = {POCKET_WIFI_IDLE, 2, {"Home", "Office"}, "", "", ""};
+
 // How long each step takes is a guess. The order is app.c's.
 void connect() {
     session_up = false;
@@ -119,7 +123,7 @@ void connect() {
     }
     led_status_set_state(LED_STATE_WIFI_CONNECTING);
     vTaskDelay(pdMS_TO_TICKS(1500));
-    if (link_state != ONLINE) {
+    if (link_state != ONLINE || !wifi_view.count) {
         led_status_set_state(LED_STATE_ERROR);
         return;
     }
@@ -173,6 +177,87 @@ void on_button_long_press() {
     on_sdk_task([] { set_link(UNPAIRED); });
 }
 
+// app.c's Wi-Fi requests, without a radio. How long each takes is a guess.
+bool wifi_busy = false, wifi_stop = false;
+std::string phone_network; // what the phone typed into the setup page
+
+void show_wifi(pocket_wifi_stage_t stage, const std::string &line) {
+    wifi_view.stage = stage;
+    snprintf(wifi_view.line, sizeof(wifi_view.line), "%s", line.c_str());
+    snprintf(wifi_view.current, sizeof(wifi_view.current), "%s",
+             session_up && wifi_view.count ? wifi_view.names[0] : "");
+    pocket_wifi_show(&wifi_view);
+}
+
+void remove_network(const std::string &name) {
+    int kept = 0;
+    for (int i = 0; i < wifi_view.count; ++i) {
+        if (name != wifi_view.names[i]) {
+            memmove(wifi_view.names[kept++], wifi_view.names[i], sizeof(wifi_view.names[0]));
+        }
+    }
+    memset(wifi_view.names[kept], 0, (POCKET_WIFI_MAX - kept) * sizeof(wifi_view.names[0]));
+    wifi_view.count = kept;
+}
+
+void put_network_first(const std::string &name) {
+    remove_network(name);
+    int kept = std::min(wifi_view.count, POCKET_WIFI_MAX - 1);
+    memmove(wifi_view.names[1], wifi_view.names[0], kept * sizeof(wifi_view.names[0]));
+    memset(wifi_view.names[0], 0, sizeof(wifi_view.names[0]));
+    snprintf(wifi_view.names[0], sizeof(wifi_view.names[0]), "%s", name.c_str());
+    wifi_view.count = kept + 1;
+}
+
+void go_offline() {
+    session_up = false;
+    led_status_set_state(LED_STATE_WS_DISCONNECTED);
+}
+
+void join_network(const std::string &name) {
+    go_offline();
+    show_wifi(POCKET_WIFI_CAN_STOP, "Joining " + name);
+    for (int i = 0; i < 20 && !wifi_stop; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if (!wifi_stop && link_state == ONLINE) {
+        put_network_first(name);
+    }
+    show_wifi(POCKET_WIFI_WORKING, "Connecting");
+    connect();
+    show_wifi(POCKET_WIFI_IDLE, wifi_stop || session_up ? "" : "Could not join " + name);
+}
+
+void add_network() {
+    go_offline();
+    phone_network.clear();
+    snprintf(wifi_view.password, sizeof(wifi_view.password), "sample2345");
+    show_wifi(POCKET_WIFI_CAN_STOP, "");
+    for (int i = 0; i < 3000 && !wifi_stop && phone_network.empty(); ++i) { // 5 minutes
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    wifi_view.password[0] = 0;
+    if (phone_network.empty()) {
+        show_wifi(POCKET_WIFI_WORKING, "Connecting");
+        connect();
+        show_wifi(POCKET_WIFI_IDLE, "");
+        return;
+    }
+    put_network_first(phone_network);
+    join_network(phone_network);
+}
+
+void forget_network(const std::string &name) {
+    bool current = name == wifi_view.current;
+    remove_network(name);
+    if (current) {
+        go_offline();
+        show_wifi(POCKET_WIFI_WORKING, "Connecting");
+        connect();
+    }
+    show_wifi(POCKET_WIFI_IDLE, "");
+}
+
 void reply_loop(void *) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -208,7 +293,7 @@ void main_task(void *) {
 const char *screen_name() {
     using namespace pocket_ui;
     if (settings_open) {
-        return "settings";
+        return !wifi_open ? "settings" : wifi.password[0] ? "wifi setup" : "wifi";
     }
     switch (current_view) {
     case VIEW_APPS:
@@ -232,8 +317,11 @@ std::string state_json() {
     out << "{\"time\": " << sim::now() << ", \"refreshing\": " << flag(glass.moving())
         << ", \"full_refreshes\": " << glass.cleared << ", \"fast_refreshes\": " << glass.changed
         << ", \"asleep\": " << flag(sim::asleep()) << ", \"screen\": " << quoted(screen_name())
-        << ", \"row\": " << (settings_open ? selected_row : selected_app)
-        << ", \"title\": " << quoted(title) << ", \"status\": " << quoted(app_text[0] ? app_text : status)
+        << ", \"row\": " << (!settings_open ? selected_app
+                               : wifi_open  ? selected_network
+                                            : selected_row)
+        << ", \"networks\": " << wifi.count << ", \"network\": " << quoted(wifi.current)
+        << ", \"wifi_line\": " << quoted(wifi.line) << ", \"title\": " << quoted(title) << ", \"status\": " << quoted(app_text[0] ? app_text : status)
         << ", \"toast\": " << quoted(esp_timer_get_time() < toast_until_us ? toast : "")
         << ", \"connection\": " << quoted(connection(state))
         << ", \"link\": " << quoted(link_names[link_state]) << ", \"battery\": " << battery
@@ -308,6 +396,10 @@ bool run_command(const std::string &line, const std::string &data) {
                 led_status_set_state(LED_STATE_PAIRING_CONFIRM_REQUIRED);
             }
         });
+    } else if (command == "network") { // the phone sends the reader's Wi-Fi page
+        if (wifi_view.password[0]) {
+            phone_network = data;
+        }
     } else if (command == "caption") {
         on_sdk_task([=] { pocket_set_status(data.c_str()); });
     } else if (command == "picture") {
@@ -388,6 +480,37 @@ bool sim_crosspoint_verified(void) {
 }
 
 void stack_monitor_poll(stack_monitor_t *) {}
+
+int pocket_wifi_request(int request, const char *name) {
+    if (link_state == UNPAIRED) {
+        return POCKET_WIFI_NOT_PAIRED;
+    }
+    if (wifi_busy) {
+        return request == POCKET_WIFI_LIST ? POCKET_WIFI_OK : POCKET_WIFI_BUSY;
+    }
+    if (request == POCKET_WIFI_LIST) {
+        show_wifi(POCKET_WIFI_IDLE, "");
+        return POCKET_WIFI_OK;
+    }
+    wifi_busy = true;
+    wifi_stop = false;
+    std::string network = name ? name : "";
+    on_sdk_task([=] {
+        if (request == POCKET_WIFI_JOIN) {
+            join_network(network);
+        } else if (request == POCKET_WIFI_FORGET) {
+            forget_network(network);
+        } else {
+            add_network();
+        }
+        wifi_busy = false;
+    });
+    return POCKET_WIFI_OK;
+}
+
+void pocket_wifi_stop(void) {
+    wifi_stop = true;
+}
 
 // noise_control.cpp's answers. reader.py reads the minimum gap out of that file.
 int pocket_request_caption(int kind) {

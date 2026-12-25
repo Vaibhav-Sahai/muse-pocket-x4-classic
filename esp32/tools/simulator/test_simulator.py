@@ -223,13 +223,13 @@ class Buttons(Simulated):
         self.assertFalse(reader.in_crosspoint)
         self.assertIn("not verified", reader.state()["toast"])
         reader.press("back")
-        move_to(reader, 3)
+        move_to(reader, 4)
         reader.run(5)
         self.assertEqual(button_bar(reader), ("BACK", None, None, None))
         for button in ("confirm", "side_right"):
             reader.press(button, seconds=3.5)
             self.assertFalse(reader.in_crosspoint)
-            self.assertEqual(reader.state()["row"], 3)
+            self.assertEqual(reader.state()["row"], 4)
 
     def test_side_right_held_at_start_returns_to_crosspoint(self):
         reader = self.ready()
@@ -244,7 +244,7 @@ class Buttons(Simulated):
                 reader = self.ready()
                 reader.press("back") # opens Settings
                 reader.press("side_left") # up from the first row is the last one
-                self.assertEqual(reader.state()["row"], 3)
+                self.assertEqual(reader.state()["row"], 4)
                 reader.press("confirm", wait=1) # a tap only explains
                 self.assertIn("Hold for 3 seconds", reader.state()["toast"])
                 reader.press(button, seconds=2)
@@ -363,11 +363,17 @@ class ButtonBar(Simulated):
         "info": (("confirm", 6, "confirm"), ("BACK", None, None, None)),
         "settings, refresh": (("back",), ("BACK", "CHECK", "MINUS", "PLUS")),
         "settings, hand": (("back", 1), ("BACK", "CHECK", None, None)),
-        "settings, sleep": (("back", 2), ("BACK", "MOON", None, None)),
-        "settings, return": (("back", 3), ("BACK", "LEAVE", None, None)),
+        "settings, wifi": (("back", 2), ("BACK", "CHECK", None, None)),
+        "settings, sleep": (("back", 3), ("BACK", "MOON", None, None)),
+        "settings, return": (("back", 4), ("BACK", "LEAVE", None, None)),
+        "wifi, in use": (("back", 2, "confirm"), ("BACK", "CHECK", None, None)),
+        "wifi, another": (("back", 2, "confirm", 1), ("BACK", "CHECK", None, None)),
+        "wifi, add": (("back", 2, "confirm", 2), ("BACK", "PLUS", None, None)),
+        "wifi setup": (("back", 2, "confirm", 2, "confirm"), ("BACK", None, None, None)),
     }
-    MENUS = {"apps": len(APPS), "settings, refresh": 4, "settings, hand": 4, "settings, sleep": 4,
-             "settings, return": 4}
+    MENUS = {"apps": len(APPS), "settings, refresh": 5, "settings, hand": 5, "settings, wifi": 5,
+             "settings, sleep": 5, "settings, return": 5, "wifi, in use": 3, "wifi, another": 3,
+             "wifi, add": 3}
 
     def at(self, steps, left_handed=False):
         reader = self.ready("uc8279") # the quickest panel
@@ -448,8 +454,10 @@ class ButtonBar(Simulated):
                 while reader.state()["screen"] != "main":
                     reader.press("back", wait=2)
                     back += 1
-                    self.assertLessEqual(back, 2)
-                self.assertEqual(back, 2 if steps[0] == "confirm" and len(steps) > 1 else 1)
+                    self.assertLessEqual(back, 3)
+                expected = 3 if name == "wifi setup" else 2 if name.startswith("wifi") \
+                    or steps[0] == "confirm" and len(steps) > 1 else 1
+                self.assertEqual(back, expected)
                 self.assertEqual(reader.state()["status"], "Caption 3.")
 
     def test_a_press_that_began_on_another_screen_does_nothing(self):
@@ -466,15 +474,15 @@ class ButtonBar(Simulated):
     def test_a_press_does_not_act_on_a_row_chosen_during_it(self):
         reader = self.ready()
         reader.press("back")
-        reader.press("side_right") # the hand
+        move_to(reader, 2) # Wi-Fi
         reader.hold("confirm")
         reader.run(0.1)
         reader.press("side_right") # but now Sleep
-        self.assertEqual(reader.state()["row"], 2)
+        self.assertEqual(reader.state()["row"], 3)
         reader.release("confirm")
         reader.run(5)
         self.assertFalse(reader.state()["asleep"])
-        self.assertFalse(reader.state()["left_handed"])
+        self.assertEqual(reader.state()["screen"], "settings")
 
 
 class Apps(Simulated):
@@ -561,6 +569,102 @@ class Apps(Simulated):
         reader.press("back")
         self.assertEqual(reader.state()["screen"], "main")
         self.assertEqual(reader.state()["status"], "Caption 7.")
+
+
+class Wifi(Simulated):
+    def open(self, **options):
+        reader = self.ready(**options)
+        reader.press("back")
+        move_to(reader, 2)
+        reader.press("confirm")
+        self.assertEqual(reader.state()["screen"], "wifi")
+        return reader
+
+    def test_joins_another_network(self):
+        reader = self.open()
+        self.assertEqual(reader.state()["network"], "Home")
+        move_to(reader, 1)
+        reader.press("confirm", wait=1)
+        self.assertEqual(reader.state()["wifi_line"], "Joining Office")
+        self.assertEqual(reader.state()["connection"], "Reconnecting")
+        self.assertEqual(button_bar(reader), ("BACK", None, None, None))
+        reader.run(15)
+        state = reader.state()
+        self.assertEqual((state["network"], state["row"], state["networks"]), ("Office", 0, 2))
+        self.assertEqual(state["connection"], "Connected to Muse")
+        self.assert_clean(reader)
+
+    def test_back_stops_a_join_and_then_leaves(self):
+        reader = self.open()
+        move_to(reader, 1)
+        reader.press("confirm", wait=0.5)
+        reader.press("back", wait=15)
+        self.assertEqual(reader.state()["screen"], "wifi")
+        self.assertEqual(reader.state()["network"], "Home")
+        reader.press("back")
+        self.assertEqual((reader.state()["screen"], reader.state()["row"]), ("settings", 2))
+
+    def test_adds_a_network_from_the_phone(self):
+        reader = self.open()
+        move_to(reader, 2)
+        reader.press("confirm")
+        self.assertEqual(reader.state()["screen"], "wifi setup")
+        reader.network("Ana\u2019s iPhone")
+        reader.run(20)
+        state = reader.state()
+        self.assertEqual((state["screen"], state["row"], state["networks"], state["network"]),
+                         ("wifi", 0, 3, "Ana\u2019s iPhone"))
+        self.assert_clean(reader)
+
+    def test_the_setup_wifi_closes_by_itself(self):
+        reader = self.open()
+        move_to(reader, 2)
+        reader.press("confirm")
+        reader.run(320)
+        self.assertEqual(reader.state()["screen"], "wifi")
+        self.assertEqual(reader.state()["network"], "Home")
+
+    def test_forgets_only_after_a_long_hold(self):
+        reader = self.open()
+        move_to(reader, 1)
+        reader.hold("confirm")
+        reader.run(2)
+        self.assertIn("Keep holding", reader.state()["toast"])
+        self.assertEqual(reader.state()["networks"], 2)
+        reader.run(1.5)
+        reader.release("confirm")
+        reader.run(5)
+        self.assertEqual((reader.state()["networks"], reader.state()["network"]), (1, "Home"))
+
+    def test_forgetting_the_network_in_use_joins_another(self):
+        reader = self.open()
+        reader.press("confirm", seconds=3.5, wait=15)
+        self.assertEqual((reader.state()["networks"], reader.state()["network"]), (1, "Office"))
+        reader.press("confirm", seconds=3.5, wait=15) # and the last one
+        state = reader.state()
+        self.assertEqual((state["networks"], state["network"], state["row"]), (0, "", 0))
+        self.assertEqual(button_bar(reader), ("BACK", "PLUS", None, None))
+
+    def test_a_long_list_fits(self):
+        reader = self.open()
+        for number in range(8): # the longest names there can be, and one more than is kept
+            while reader.state()["row"] != reader.state()["networks"]:
+                reader.press("side_left", wait=1)
+            reader.press("confirm")
+            reader.network(f"{number}" + "W" * 31)
+            reader.run(20)
+        self.assertEqual(reader.state()["networks"], 8)
+        self.assert_clean(reader)
+
+    def test_needs_pairing_first(self):
+        reader = self.reader()
+        reader.set("link", "unpaired")
+        reader.run(10)
+        reader.press("back")
+        move_to(reader, 2)
+        reader.press("confirm", wait=1)
+        self.assertEqual(reader.state()["screen"], "settings")
+        self.assertIn("Pair", reader.state()["toast"])
 
 
 class Muse(Simulated):

@@ -19,6 +19,8 @@ set(GADGET_SRCS
     "ble_server.c"
     "wifi_mgr.c"
     "wifi_known.c"
+    "wifi_setup.c"
+    "wifi_setup_page.c"
     "identity.c"
     "config_store.c"
     "vm_api.c"
@@ -48,6 +50,7 @@ set(GADGET_REQUIRES
     esp_event
     esp_netif
     esp_http_client
+    esp_http_server
     app_update
     esp_app_format
     esp-tls

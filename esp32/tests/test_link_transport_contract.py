@@ -87,7 +87,9 @@ class LinkTransportContractTest(unittest.TestCase):
             ("static void set_vm_with_gate_held(", "connect_vm_target("),
             ("static void reset_default_vm_with_gate_held(",
              "connect_preferred_vm_with_gate_held("),
-            ("app_run(", "connect_preferred_vm_with_gate_held("),
+            ("static void connect_muse_with_gate_held(",
+             "connect_preferred_vm_with_gate_held("),
+            ("app_run(", "connect_muse_with_gate_held("),
         ):
             with self.subTest(signature=signature):
                 body = _function_body(source, signature)

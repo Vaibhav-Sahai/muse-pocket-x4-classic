@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "nvs.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -34,6 +35,11 @@ int64_t toast_until_us = 0;                 // transient button feedback line
 pocket_caption_history_t caption_history{}; // recent Muse captions
 int history_age = 0;                        // 0 = newest caption shown; >0 = browsing older ones
 int64_t caption_updated_us = 0;             // when the newest Muse caption arrived
+
+bool wifi_open = false;
+pocket_wifi_t wifi{};
+int selected_network = 0;
+int wifi_changes = 0;
 
 view_t current_view = VIEW_MAIN;
 int selected_app = 0;
@@ -241,6 +247,38 @@ extern "C" void pocket_set_status(const char *value) {
             break;
         case POCKET_WAVE_NONE:
             break;
+        }
+    });
+}
+
+extern "C" void pocket_wifi_show(const pocket_wifi_t *value) {
+    if (!renderer) {
+        return;
+    }
+    update([&] {
+        bool moved = value->count != wifi.count ||
+                     memcmp(value->names, wifi.names, sizeof(wifi.names)) != 0;
+        bool grew = value->count > wifi.count;
+        bool other_screen = !value->password[0] != !wifi.password[0];
+        char chosen[sizeof(wifi.names[0])] = "";
+        if (selected_network < wifi.count) {
+            memcpy(chosen, wifi.names[selected_network], sizeof(chosen));
+        }
+        wifi = *value;
+        if (moved) {
+            ++wifi_changes;
+            // A list that grew has the new network first. Otherwise stay on the same network,
+            // wherever it went.
+            int row = grew ? 0 : std::min(selected_network, wifi.count);
+            for (int i = 0; !grew && chosen[0] && i < wifi.count; ++i) {
+                if (strcmp(wifi.names[i], chosen) == 0) {
+                    row = i;
+                }
+            }
+            selected_network = row;
+        }
+        if (wifi_open && (moved || other_screen)) {
+            force_full = true;
         }
     });
 }

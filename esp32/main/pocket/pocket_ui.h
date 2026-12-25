@@ -22,6 +22,7 @@
 #include <cstdint>
 extern "C" {
 #include "led_status.h"
+#include "pocket.h"
 #include "pocket_caption_history.h"
 #include "pocket_apps.h"
 #include "pocket_app_graphics.h"
@@ -66,7 +67,8 @@ constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a reque
 constexpr int BACK_X = 88, CONFIRM_X = 179, LEFT_X = 302, RIGHT_X = 393;
 constexpr int SIDE_Y = 242, POWER_Y = 65;
 
-constexpr int MENU_ROWS = 4, ROW_REFRESH = 0, ROW_HAND = 1, ROW_SLEEP = 2, ROW_RECOVERY = 3;
+constexpr int MENU_ROWS = 5, ROW_REFRESH = 0, ROW_HAND = 1, ROW_WIFI = 2, ROW_SLEEP = 3,
+              ROW_RECOVERY = 4;
 
 enum view_t {
     VIEW_MAIN,
@@ -113,6 +115,10 @@ extern int64_t toast_until_us;
 extern pocket_caption_history_t caption_history;
 extern int history_age;
 extern int64_t caption_updated_us;
+extern bool wifi_open;       // the Wi-Fi screen, inside Settings
+extern pocket_wifi_t wifi;   // what it shows: the saved networks, then a row to add one
+extern int selected_network; // the highlighted row, wifi.count for the one that adds
+extern int wifi_changes;     // counts changes of the list, which move its rows
 extern view_t current_view;
 extern int selected_app;
 extern int active_app;
@@ -162,6 +168,10 @@ void show_caption(int age);
 void open_quotes();
 void open_history();
 void open_settings();
+void open_wifi();
+void close_wifi();
+void stop_wifi();
+void ask_wifi(int request);
 void open_apps();
 void show_info_toast();
 void show_app(pocket_app_id_t id);

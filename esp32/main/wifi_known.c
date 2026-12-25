@@ -279,3 +279,16 @@ bool wifi_known_remember(const char *ssid, const char *password, int hidden) {
     remember_arg_t arg = { ssid, password ? password : "", hidden };
     return update(edit_remember, &arg);
 }
+
+static void edit_forget(const wifi_known_list_t *cur,
+                        wifi_known_list_t *next, const void *ssid) {
+    for (int i = 0; i < cur->count; i++) {
+        if (strcmp(cur->nets[i].ssid, ssid) == 0) continue;
+        append(next, cur->nets[i].ssid, cur->nets[i].password,
+               cur->nets[i].hidden);
+    }
+}
+
+bool wifi_known_forget(const char *ssid) {
+    return ssid && update(edit_forget, ssid);
+}

@@ -358,6 +358,10 @@ class Reader:
         """A phone finds the unpaired reader and asks to pair."""
         self._command("phone")
 
+    def network(self, name):
+        """The phone, on the reader's own Wi-Fi, sends the name of a network to add."""
+        return self._command("network", name.encode())
+
     def set_live(self, speed, skip_refreshes=False):
         self.live = f"{speed} {int(skip_refreshes)}"
         self._command(f"live {self.live}")
