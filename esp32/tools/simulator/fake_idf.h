@@ -165,6 +165,8 @@ esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *config, i2c_master_b
 esp_err_t i2c_master_probe(i2c_master_bus_handle_t bus, uint16_t address, int timeout_ms);
 esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t *config,
                                     i2c_master_dev_handle_t *device);
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *send,
+                              size_t send_size, int timeout_ms);
 esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *send,
                                       size_t send_size, uint8_t *receive, size_t receive_size,
                                       int timeout_ms);

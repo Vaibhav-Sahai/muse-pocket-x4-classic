@@ -20,7 +20,8 @@ button means it does nothing there.**
 
 The top right corner of every screen shows the battery and its percentage, and a lightning bolt
 while it charges. The bolt goes away when the battery is full, even if the cable is still in,
-and is never on the Sleeping screen.
+and is never on the Sleeping screen. `--%` means the reader cannot get a reading from its
+battery gauge. It keeps trying.
 
 A long press is about half a second. If Confirm has a 3-second hold on that screen, as on
 Return to CrossPoint, keep holding Side Right for the same. On the main screen a long press

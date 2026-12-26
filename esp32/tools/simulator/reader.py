@@ -174,7 +174,8 @@ class Reader:
         self.boots, self.warnings, self.in_crosspoint = 0, 0, False
         self.last_reset = None
         self.held = set()
-        self.world = {"battery": "80", "charging": "0", "verified": "1", "autoreply": "0", "link": "online"}
+        self.world = {"battery": "80", "gauge": "running", "charging": "0", "verified": "1",
+                      "autoreply": "0", "link": "online"}
         self.name = "Muse"
         self._seed = seed
         self._boot_warnings = 0
@@ -339,7 +340,8 @@ class Reader:
         self.run(wait)
 
     def set(self, name, value):
-        """name: battery (-1 for no gauge), charging, verified, autoreply or link."""
+        """name: battery (-1 for no gauge), charging, verified, autoreply, link, or gauge:
+        running, asleep, stuck (starting for ever) or silent."""
         self.world[name] = str(value)
         self._command(f"{name} {value}")
 

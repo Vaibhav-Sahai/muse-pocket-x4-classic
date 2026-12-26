@@ -48,9 +48,14 @@ constexpr int PIN_SD_POWER = 6;  // active low: HIGH switches the SD card off
 // found it on the X4 Pro and lists the same pin for the Classic.
 constexpr int PIN_CHARGING = 21;
 
-// Battery gauge on the shared I2C bus.
+// Battery gauge, a CW2017, on the shared I2C bus. Registers and values as in FreeInk's driver.
 constexpr int GAUGE_I2C_ADDRESS = 0x63;
+constexpr uint8_t GAUGE_REG_VERSION = 0x00;
 constexpr uint8_t GAUGE_REG_PERCENT = 0x04;
+constexpr uint8_t GAUGE_REG_MODE = 0x08;
+constexpr uint8_t GAUGE_VERSION_STARTING = 0xA0; // what the version reads until it has started
+constexpr uint8_t GAUGE_MODE_SLEEP = 0xF0, GAUGE_MODE_RESTART = 0x30, GAUGE_MODE_RUN = 0x00;
+constexpr int GAUGE_MISSES = 3; // this many failed readings in a row: show no percentage
 
 // Durations in microseconds, the unit of esp_timer_get_time().
 constexpr int64_t SECOND_US = 1000000;
@@ -63,6 +68,7 @@ constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a message stays
 constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
 constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
 constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
+constexpr int64_t GAUGE_RETRY_US = 5 * SECOND_US;    // after a failed reading; it starts in 4
 constexpr int64_t CHARGING_SETTLE_US = SECOND_US;    // the charger's line must hold this long
 constexpr int64_t IDLE_SLEEP_US = 5 * MINUTE_US;     // unused for this long: sleep
 constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw

@@ -126,6 +126,24 @@ void load_storage() {
 }
 } // namespace sim
 
+// The battery gauge's own state.
+namespace {
+uint8_t gauge_mode = 0;       // its MODE register
+int gauge_percent = 80;       // stands still while it is not running
+int64_t gauge_started_at = 0; // microseconds
+
+bool gauge_starting() {
+    return sim::world.gauge == "stuck" || sim::now() < gauge_started_at;
+}
+} // namespace
+
+void sim::set_gauge(const std::string &condition) {
+    world.gauge = condition;
+    gauge_mode = condition == "asleep" ? 0xF0 : 0;
+    gauge_percent = world.battery;
+    gauge_started_at = 0;
+}
+
 extern "C" {
 const char *esp_err_to_name(esp_err_t err) {
     return err == ESP_OK ? "ESP_OK" : "ESP_FAIL";
@@ -308,14 +326,35 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t, const i2c_device_co
     return ESP_OK;
 }
 
-esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *send, size_t,
-                                      uint8_t *receive, size_t size, int) {
-    if (!device || sim::world.battery < 0) {
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *send, size_t size,
+                              int) {
+    if (!device || sim::world.battery < 0 || sim::world.gauge == "silent") {
         return ESP_ERR_TIMEOUT;
     }
+    if (size == 2 && send[0] == 0x08) {
+        if (gauge_mode == 0x30 && send[1] == 0) {
+            gauge_started_at = sim::now() + 3000000;
+        }
+        gauge_mode = send[1];
+    }
+    return ESP_OK;
+}
+
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *send, size_t,
+                                      uint8_t *receive, size_t size, int) {
+    if (!device || sim::world.battery < 0 || sim::world.gauge == "silent") {
+        return ESP_ERR_TIMEOUT;
+    }
+    if (gauge_mode == 0 && !gauge_starting()) {
+        gauge_percent = sim::world.battery;
+    }
     memset(receive, 0, size);
-    if (send[0] == 0x04) {
-        receive[0] = uint8_t(sim::world.battery);
+    if (send[0] == 0x00) {
+        receive[0] = gauge_starting() ? 0xA0 : 0x0D;
+    } else if (send[0] == 0x04) {
+        receive[0] = uint8_t(gauge_percent);
+    } else if (send[0] == 0x08) {
+        receive[0] = gauge_mode;
     }
     return ESP_OK;
 }

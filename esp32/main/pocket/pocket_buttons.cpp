@@ -1,6 +1,8 @@
 // Reads the buttons, the battery gauge and the charger, and decides what each press does.
 #include "pocket_ui.h"
+#include "esp_log.h"
 #include "pocket.h"
+#include <algorithm>
 #include <cstring>
 
 namespace pocket_ui {
@@ -13,6 +15,47 @@ bool i2c_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *data, size_t n)
         return false;
     }
     return i2c_master_transmit_receive(dev, &reg, 1, data, n, 50) == ESP_OK;
+}
+
+// Keeps the battery's profile, which the gauge already holds and needs.
+void restart_gauge() {
+    for (uint8_t mode : {GAUGE_MODE_SLEEP, GAUGE_MODE_RESTART, GAUGE_MODE_RUN}) {
+        const uint8_t message[] = {GAUGE_REG_MODE, mode};
+        if (i2c_master_transmit(gauge, message, sizeof(message), 50) != ESP_OK) {
+            return; // the next reading finds it stopped and tries again
+        }
+        delay(20);
+    }
+}
+
+// Reads the battery, and returns how long to wait before the next reading. A gauge that is
+// asleep still answers, with an old percentage, so check that it runs before believing it.
+int64_t read_battery() {
+    static int misses = 0;
+    uint8_t mode = 0, version = 0, percent = 0;
+    bool answered = i2c_read(gauge, GAUGE_REG_MODE, &mode, 1) &&
+                    i2c_read(gauge, GAUGE_REG_VERSION, &version, 1) &&
+                    i2c_read(gauge, GAUGE_REG_PERCENT, &percent, 1);
+    if (answered && mode == GAUGE_MODE_RUN && version != GAUGE_VERSION_STARTING &&
+        percent <= 100) {
+        misses = 0;
+        update([&] { battery = percent; });
+        return BATTERY_POLL_US;
+    }
+    misses = std::min(misses + 1, GAUGE_MISSES);
+    // One that is starting only needs time, unless it never finishes.
+    if (answered && (mode != GAUGE_MODE_RUN || misses == GAUGE_MISSES)) {
+        ESP_LOGW(TAG, "battery gauge not running (mode %02x, version %02x); restarting it", mode,
+                 version);
+        restart_gauge();
+    }
+    if (misses < GAUGE_MISSES) {
+        return GAUGE_RETRY_US;
+    }
+    if (battery >= 0) { // only this task changes it
+        update([&] { battery = -1; });
+    }
+    return BATTERY_POLL_US;
 }
 
 void move_row(int step) {
@@ -366,7 +409,7 @@ extern "C" bool pocket_uses_side_left(void) {
 
 void input_task(void *) {
     bool was_power = false, fired = false;
-    int64_t power_down = 0, last_battery = 0, charging_agreed = 0;
+    int64_t power_down = 0, next_battery = 0, charging_agreed = 0;
     for (;;) {
         int64_t now = esp_timer_get_time();
         // Power is the same on every screen: tap for a clean picture and the battery, hold to
@@ -433,12 +476,8 @@ void input_task(void *) {
         if (toast_ended) {
             notify();
         }
-        if (now - last_battery >= BATTERY_POLL_US || !last_battery) {
-            uint8_t soc = 0;
-            if (i2c_read(gauge, GAUGE_REG_PERCENT, &soc, 1) && soc <= 100) {
-                update([&] { battery = soc; });
-            }
-            last_battery = now;
+        if (now >= next_battery) {
+            next_battery = now + read_battery();
         }
         // Wait for the charger's line to settle: every change redraws the screen.
         bool charging_now = digitalRead(PIN_CHARGING) == HIGH;
