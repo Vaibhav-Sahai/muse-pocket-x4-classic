@@ -75,19 +75,19 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 240 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 415 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 526 | Reads the buttons and decides what each press does on the screen |
-| `pocket_actions.cpp` | 372 | What the presses do: toasts, quotes, captions, opening apps |
-| `pocket_screens.cpp` | 297 | What each screen shows |
-| `pocket_draw.cpp` | 260 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
+| `pocket_ui.h` | 253 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 445 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 573 | Reads the buttons and decides what each press does on the screen |
+| `pocket_actions.cpp` | 420 | What the presses do: toasts, quotes, captions, opening apps |
+| `pocket_screens.cpp` | 356 | What each screen shows |
+| `pocket_draw.cpp` | 265 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
 | `pocket_render.cpp` | 141 | Sends each frame to the panel; goes to sleep |
 | `button.c`, `.h` | 135 | Side Left once more, for pairing and setup: tap, double tap, 5-second hold |
 | `led_status.h` | 60 | SDK display API, implemented in `pocket_status.cpp` |
-| `pocket.h` | 88 | Functions Pocket files and SDK files call on each other |
-| `pocket_apps.h` | 43 | Mini-app list and menu movement |
-| `pocket_icons.h` | 500 | The icons, drawn as text |
-| `pocket_app_graphics.h` | 63 | Which art each app uses; when a caption triggers the wave |
+| `pocket.h` | 92 | Functions Pocket files and SDK files call on each other |
+| `pocket_apps.h` | 45 | Mini-app list and menu movement |
+| `pocket_icons.h` | 554 | The icons, drawn as text |
+| `pocket_app_graphics.h` | 66 | Which art each app uses; when a caption triggers the wave |
 | `pocket_app_art.h` | 10862 | Generated art. Do not edit; change `gen_app_art.py` |
 | `pocket_quotes.h` | 54 | The quotes and the picker |
 | `pocket_caption_history.h` | 52 | The last 5 captions |
