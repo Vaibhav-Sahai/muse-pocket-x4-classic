@@ -77,7 +77,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | --- | --- | --- |
 | `pocket_ui.h` | 230 | Shared by the six files below: constants, state, lock helpers |
 | `pocket_status.cpp` | 384 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 497 | Reads the buttons and decides what each press does on the screen |
+| `pocket_buttons.cpp` | 498 | Reads the buttons and decides what each press does on the screen |
 | `pocket_actions.cpp` | 322 | What the presses do: toasts, quotes, captions, opening apps |
 | `pocket_screens.cpp` | 271 | What each screen shows |
 | `pocket_draw.cpp` | 232 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |

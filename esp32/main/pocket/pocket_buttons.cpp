@@ -1,5 +1,6 @@
 // Reads the buttons, the battery gauge and the charger, and decides what each press does.
 #include "pocket_ui.h"
+#include "esp_log.h"
 #include "pocket.h"
 #include <algorithm>
 #include <cstring>
