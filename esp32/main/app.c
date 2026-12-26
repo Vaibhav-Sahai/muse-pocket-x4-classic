@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdatomic.h>
+#include <sys/time.h>
 
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -2161,6 +2162,14 @@ int pocket_wifi_request(int request, const char *name) {
 
 void pocket_wifi_stop(void) {
     atomic_store(&s_wifi_stop, true);
+}
+
+// The system time, which ESP-IDF keeps on the RTC timer (LIBC_TIME_SYSCALL_USE_RTC_HRT,
+// its default). Nothing here sets it, so it counts from the last time the chip lost power.
+uint32_t pocket_clock_seconds(void) {
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (uint32_t)now.tv_sec;
 }
 
 // ---- Without Wi-Fi ----------------------------------------------------------

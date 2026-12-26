@@ -65,6 +65,8 @@ before resetting the setup.
 | Pomodoro, paused | Back | Play: resume | Circling arrow: reset | — |
 | Pomodoro, focus done | Back | Cup: start the break | Circling arrow: reset | — |
 | Pomodoro, break done | Back | Check: finish | — | — |
+| Plushie | Back | Heart: a pat | Cookie: a snack | Moon: a nap |
+| Plushie, napping | Back | Heart: a pat wakes it | — | — |
 | Info | Back | — | — | — |
 
 In Apps and Settings, arrows at the edges of the screen show which side button is up and
@@ -151,12 +153,34 @@ press **Confirm** to open one. To add your own, see
 | Brief | Asks your Muse to push a short brief (calendar highlights, urgent items, one suggestion) |
 | History | Shows the last 5 captions Muse sent |
 | Pomodoro | Focus timer, 25 minutes unless changed (5 to 60), then a 5-minute break; minute-resolution e-ink updates, runs in the background, says when it is done |
+| Plushie | The plushie as a pet: pat it, feed it, tuck it in (local, offline). See [Plushie](#plushie) |
 | Info | Battery % and whether it is charging, connection state, Muse name, caption freshness, recovery state |
 | Settings | The settings menu above |
 
 Status/Weather/Brief requests are rate-limited (one per 15 seconds) and
 sent over the same `/chat/stream` path as the setup request; if the
 reader is not connected, the screen says so instead of queueing.
+
+### Plushie
+
+The plushie as a pet. It works offline and has nothing to do with your Muse: even if Muse
+has sent its own picture for the main screen, the plushie is the one here.
+
+| Button | What it does |
+| --- | --- |
+| Confirm | A pat |
+| Bottom Left | A snack, if it is hungry |
+| Bottom Right | Tucks it in for a nap, which lasts until the next pat |
+
+- **Hungry:** until its first snack, and again 8 hours after each one. It thinks of a cookie.
+- **Lonely:** after 2 days without a pat or a snack. A rain cloud hangs over it, and Apps
+  says "It misses you" beside its name. One pat mends it.
+- **It remembers:** the day of your time together and every pat and snack are kept through
+  sleep and restarts.
+
+Time is counted on the reader's own clock, which runs on while the reader sleeps. The
+reader does not know the date. If the battery runs empty, the plushie cannot tell how long
+that lasted, so that time does not count.
 
 ### Per-app graphics and the character wave
 
@@ -166,7 +190,8 @@ Each mini-app has its own cute graphic, embedded in the firmware as a
 an open book with a heart, Weather a sun behind a rainy cloud, Brief a
 sunrise with a checklist, History a rewind clock, Pomodoro a tomato
 timer, Info a battery with a heart, Settings two gears, and the Apps
-launcher a grid of rounded squares. They work fully offline.
+launcher a grid of rounded squares. They work fully offline. Plushie has
+no graphic of its own: it shows the character.
 
 While an app is active its graphic fills the character canvas —
 Status/Quotes/Weather/Brief/History keep the main layout (graphic +

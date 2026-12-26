@@ -307,6 +307,12 @@ void launch_app(pocket_app_id_t id) {
             force_full = true;
         });
         break;
+    case POCKET_APP_PLUSHIE:
+        update([&] {
+            current_view = VIEW_PLUSHIE;
+            force_full = true;
+        });
+        break;
     case POCKET_APP_INFO:
         update([&] {
             current_view = VIEW_INFO;
@@ -318,5 +324,47 @@ void launch_app(pocket_app_id_t id) {
         open_settings();
         break;
     }
+}
+
+// The Plushie app. What it does about each press shows for as long as a message, and
+// input_task saves it a little after the last one. Call it with the lock held.
+static void plushie_reacts(plushie_reaction_t reaction) {
+    plushie_reaction = reaction;
+    plushie_reaction_until_us = esp_timer_get_time() + TOAST_US;
+    plushie_save_at_us = esp_timer_get_time() + PLUSHIE_SAVE_US;
+}
+
+void pat_plushie() {
+    uint32_t clock_s = pocket_clock_seconds();
+    update([&] {
+        force_full = force_full || plushie.napping; // its eyes open: a different picture
+        bool missed_you = pocket_plushie_pat(&plushie, clock_s);
+        plushie_reacts(missed_you ? PLUSHIE_GLAD : PLUSHIE_PATTED);
+    });
+}
+
+void feed_plushie() {
+    uint32_t clock_s = pocket_clock_seconds();
+    bool ate = locked([&] {
+        if (!pocket_plushie_feed(&plushie, clock_s)) {
+            return false;
+        }
+        plushie_reacts(PLUSHIE_ATE);
+        return true;
+    });
+    if (ate) {
+        notify();
+    } else {
+        show_toast("It is not hungry");
+    }
+}
+
+// Until a pat. Nothing is saved: after a restart it is awake.
+void nap_plushie() {
+    update([&] {
+        pocket_plushie_nap(&plushie);
+        plushie_reaction = PLUSHIE_CALM;
+        force_full = true;
+    });
 }
 } // namespace pocket_ui

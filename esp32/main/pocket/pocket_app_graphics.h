@@ -13,7 +13,8 @@
 #include "pocket_apps.h"
 #include "pocket_app_art.h"
 
-// Graphic for a mini-app; every app has one, in registry order.
+// Graphic for a mini-app, in registry order. Every app has one but Plushie, which draws
+// the character itself.
 static inline pocket_art_id_t pocket_art_for_app(pocket_app_id_t app) {
     switch (app) {
     case POCKET_APP_STATUS:
@@ -28,6 +29,8 @@ static inline pocket_art_id_t pocket_art_for_app(pocket_app_id_t app) {
         return POCKET_ART_HISTORY;
     case POCKET_APP_POMODORO:
         return POCKET_ART_POMODORO;
+    case POCKET_APP_PLUSHIE:
+        break;
     case POCKET_APP_INFO:
         return POCKET_ART_INFO;
     case POCKET_APP_SETTINGS:
@@ -37,7 +40,7 @@ static inline pocket_art_id_t pocket_art_for_app(pocket_app_id_t app) {
 }
 
 // Apps that keep the main-screen layout (graphic + caption) while active.
-// Pomodoro/Info/Settings/launcher are full-screen views that show their
+// Pomodoro/Plushie/Info/Settings/launcher are full-screen views that show their
 // graphic scaled above their content instead.
 static inline bool pocket_app_uses_main_layout(pocket_app_id_t app) {
     return app == POCKET_APP_STATUS || app == POCKET_APP_QUOTES || app == POCKET_APP_WEATHER ||

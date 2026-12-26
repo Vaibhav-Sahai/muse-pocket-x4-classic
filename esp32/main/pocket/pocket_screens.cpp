@@ -115,6 +115,56 @@ void compose_wifi() {
            : wifi.stage == POCKET_WIFI_IDLE && selected_network < wifi.count ? "Hold to forget it"
                                                                                  : nullptr);
 }
+
+// The Plushie app: the plushie, how it feels or what it just did, and what it remembers.
+void compose_plushie() {
+    constexpr int icon_scale = 5, icon_size = POCKET_ICON_SIZE * icon_scale;
+    constexpr int icon_y = AVATAR_Y + 16;
+    int icon_x = 376; // beside its head, where a wave would be
+    centred("Plushie", 60, 4);
+    pocket_plushie_mood_t mood = pocket_plushie_mood(&plushie);
+    default_character(mood == POCKET_PLUSHIE_NAPPING);
+    char feeling[40] = "", second[40] = "", third[48] = "";
+    pocket_icon_t icon = POCKET_ICON_NONE;
+    if (plushie_reaction == PLUSHIE_ATE) {
+        snprintf(feeling, sizeof(feeling), "Yum!");
+        icon = POCKET_ICON_COOKIE;
+    } else if (plushie_reaction != PLUSHIE_CALM) {
+        snprintf(feeling, sizeof(feeling), "%s",
+                 plushie_reaction == PLUSHIE_GLAD ? "So glad you are back!" : "Pat pat!");
+        icon = POCKET_ICON_HEART;
+    } else if (mood == POCKET_PLUSHIE_NAPPING) {
+        snprintf(feeling, sizeof(feeling), "Napping");
+        snprintf(second, sizeof(second), "A pat wakes it");
+    } else if (mood == POCKET_PLUSHIE_NEW) {
+        snprintf(feeling, sizeof(feeling), "Say hello with a pat");
+    } else if (mood == POCKET_PLUSHIE_LONELY) {
+        snprintf(feeling, sizeof(feeling), "It missed you");
+        snprintf(second, sizeof(second), "%d days without you",
+                 pocket_plushie_days_alone(&plushie));
+        icon = POCKET_ICON_RAIN;
+        icon_x = (W - icon_size) / 2; // over its head
+    } else if (mood == POCKET_PLUSHIE_HUNGRY) {
+        snprintf(feeling, sizeof(feeling), "It is hungry");
+        icon = POCKET_ICON_COOKIE;
+        text("?", icon_x + icon_size + 6, icon_y + 16, 4); // it has none yet
+    } else {
+        snprintf(feeling, sizeof(feeling), "It is happy");
+    }
+    draw_icon(icon, icon_x, icon_y, icon_scale);
+    if (pocket_plushie_met(&plushie)) {
+        if (!second[0]) {
+            snprintf(second, sizeof(second), "Day %d together", pocket_plushie_day(&plushie));
+        }
+        snprintf(third, sizeof(third), "%lu %s, %lu %s", (unsigned long)plushie.pats,
+                 plushie.pats == 1 ? "pat" : "pats", (unsigned long)plushie.snacks,
+                 plushie.snacks == 1 ? "snack" : "snacks");
+    }
+    centred(feeling, 500, 3);
+    centred(second, 560, 2);
+    centred(third, 592, 2);
+    finish(nullptr);
+}
 } // namespace
 
 void compose() {
@@ -131,10 +181,15 @@ void compose() {
     draw_controls(current_controls());
     if (current_view == VIEW_APPS) {
         centred("Apps", 52, 4);
-        draw_app_art(POCKET_ART_LAUNCHER, (W - 220) / 2, 92, 220);
-        centred(pocket_apps[selected_app].hint, 322, 2);
+        draw_app_art(POCKET_ART_LAUNCHER, (W - 174) / 2, 92, 174);
+        const char *hint = pocket_apps[selected_app].hint;
+        if (pocket_apps[selected_app].id == POCKET_APP_PLUSHIE &&
+            pocket_plushie_lonely(&plushie)) {
+            hint = "It misses you";
+        }
+        centred(hint, 276, 2);
         for (size_t i = 0; i < pocket_app_count; ++i) {
-            int y = 356 + (int)i * 46;
+            int y = 310 + (int)i * 46; // nine rows end where the message line begins
             if ((int)i == selected_app) {
                 draw_selection(y, 38);
                 text(">", 48, y + 8, 3);
@@ -182,6 +237,10 @@ void compose() {
                  recovery ? "CrossPoint ready" : "not verified");
         text(line, 48, 622, 2);
         finish(nullptr);
+        return;
+    }
+    if (current_view == VIEW_PLUSHIE) {
+        compose_plushie();
         return;
     }
     if (current_view == VIEW_POMO) {

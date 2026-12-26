@@ -18,6 +18,10 @@ errors show in the page.
 Refreshes take as long as on the reader. To stop waiting for them, set **Speed** to
 "Real time, no waiting for refreshes".
 
+The plushie in Apps lives by the reader's own clock, which runs on while the reader
+sleeps. **A day passes** and **3 days pass**, under World, move that clock on at once, so
+you can see it hungry or lonely without waiting.
+
 To save a picture of every screen, for example before and after a redesign:
 
 ```sh
@@ -49,6 +53,7 @@ put `--panel uc8179` or `--panel uc8279` straight after `run.py`.
 | Panel drivers | The real code, unchanged. The simulated panel receives their commands |
 | Panel | Keeps ink between refreshes, ghosts, flashes, and keeps its picture without power |
 | Buttons, battery gauge, charger, saved settings, sleep, wake, restart | Simulated at the pin or ESP-IDF call |
+| The reader's own clock, which runs on through sleep and restarts | A stand-in for `app.c: pocket_clock_seconds`, which asks ESP-IDF. Not compared with the chip |
 | CrossPoint | Only whether it is there. Returning to it stops the simulator |
 | Wi-Fi, its phone page, Bluetooth, pairing, Muse | Stand-ins. They set the states the screen code sees, with guessed delays |
 | Rest of `esp32/main` | Not run |
@@ -96,6 +101,10 @@ with Reader() as reader:
     print(reader.state()["screen"])
     reader.screenshot("apps.png")
 ```
+
+`reader.skip(seconds)` moves the reader's own clock on without running anything,
+`reader.set_clock(seconds)` sets it, and `reader.cut_power()` is a cold start with the
+clock at zero.
 
 ## Files
 

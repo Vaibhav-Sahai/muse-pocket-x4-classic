@@ -115,6 +115,21 @@ controls_t pomodoro_controls() {
     return {back, {}, {}, {}, {}, {}};
 }
 
+// Asleep, a pat wakes it; it does not eat or go to bed again.
+controls_t plushie_controls() {
+    controls_t controls = {tap(POCKET_ICON_BACK, go_back),
+                           tap(POCKET_ICON_HEART, pat_plushie),
+                           {},
+                           {},
+                           {},
+                           {}};
+    if (!plushie.napping) {
+        controls.left = tap(POCKET_ICON_COOKIE, feed_plushie);
+        controls.right = tap(POCKET_ICON_MOON, nap_plushie);
+    }
+    return controls;
+}
+
 controls_t settings_controls() {
     controls_t controls = {tap(POCKET_ICON_BACK, go_back),
                            tap(POCKET_ICON_CHECK, activate_settings_row),
@@ -213,6 +228,8 @@ controls_t current_controls() {
         return {back, {}, {}, {}, {}, {}};
     case VIEW_POMO:
         return pomodoro_controls();
+    case VIEW_PLUSHIE:
+        return plushie_controls();
     case VIEW_MAIN:
         break;
     }
@@ -410,6 +427,7 @@ extern "C" bool pocket_uses_side_left(void) {
 void input_task(void *) {
     bool was_power = false, fired = false;
     int64_t power_down = 0, next_battery = 0, charging_agreed = 0;
+    pocket_plushie_mood_t plushie_mood = POCKET_PLUSHIE_NEW;
     for (;;) {
         int64_t now = esp_timer_get_time();
         // Power is the same on every screen: tap for a clean picture and the battery, hold to
@@ -447,6 +465,35 @@ void input_task(void *) {
                 pomodoro_shown_minutes = mins;
                 notify();
             }
+        }
+        // The plushie gets hungry and lonely with the reader's clock, and calms down after
+        // what it did about a press. It is saved after the unlock: flash is slow.
+        uint32_t clock_s = pocket_clock_seconds();
+        bool save_plushie = false;
+        bool plushie_changed = locked([&] {
+            bool calmed = plushie_reaction != PLUSHIE_CALM && now >= plushie_reaction_until_us;
+            if (calmed) {
+                plushie_reaction = PLUSHIE_CALM;
+            }
+            if (pocket_plushie_tick(&plushie, clock_s) && !plushie_save_at_us) {
+                plushie_save_at_us = now; // its clock started again
+            }
+            save_plushie = plushie_save_at_us && now >= plushie_save_at_us;
+            if (save_plushie) {
+                plushie_save_at_us = 0;
+            }
+            pocket_plushie_mood_t mood = pocket_plushie_mood(&plushie);
+            bool mood_changed = mood != plushie_mood;
+            plushie_mood = mood;
+            // Apps says so too, beside its name.
+            return current_view == VIEW_PLUSHIE ? calmed || mood_changed
+                                                : current_view == VIEW_APPS && mood_changed;
+        });
+        if (save_plushie) {
+            save_settings();
+        }
+        if (plushie_changed) {
+            notify();
         }
         // Wave animation: alternate the overlay tilt every 350ms
         // for ~2.1s (6 frames), then one clean redraw.

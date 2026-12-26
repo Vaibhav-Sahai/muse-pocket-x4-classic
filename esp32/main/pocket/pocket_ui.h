@@ -27,6 +27,7 @@ extern "C" {
 #include "pocket_apps.h"
 #include "pocket_app_graphics.h"
 #include "pocket_pomodoro.h"
+#include "pocket_plushie.h"
 }
 
 namespace pocket_ui {
@@ -71,6 +72,7 @@ constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is r
 constexpr int64_t GAUGE_RETRY_US = 5 * SECOND_US;    // after a failed reading; it starts in 4
 constexpr int64_t CHARGING_SETTLE_US = SECOND_US;    // the charger's line must hold this long
 constexpr int64_t IDLE_SLEEP_US = 5 * MINUTE_US;     // unused for this long: sleep
+constexpr int64_t PLUSHIE_SAVE_US = 2 * SECOND_US;   // after its last pat or snack: a burst is one write
 constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw
 
 // Where the buttons are, in canvas pixels: the middle of each bottom button from the left
@@ -85,7 +87,8 @@ enum view_t {
     VIEW_MAIN,
     VIEW_APPS,
     VIEW_INFO,
-    VIEW_POMO
+    VIEW_POMO,
+    VIEW_PLUSHIE
 };
 
 // One button on the current screen: the icon beside it and what it does.
@@ -143,6 +146,12 @@ extern int wave_phase;
 extern int64_t wave_phase_us;
 extern pocket_pomodoro_t pomodoro;
 extern bool pomodoro_ready;
+// The Plushie app. What the plushie just did shows for as long as a message does.
+enum plushie_reaction_t { PLUSHIE_CALM, PLUSHIE_PATTED, PLUSHIE_GLAD, PLUSHIE_ATE };
+extern pocket_plushie_t plushie;
+extern plushie_reaction_t plushie_reaction;
+extern int64_t plushie_reaction_until_us;
+extern int64_t plushie_save_at_us; // when input_task is to save it; 0 once it has
 extern i2c_master_dev_handle_t gauge;
 
 // pocket_render.cpp
@@ -159,6 +168,7 @@ void centred(const char *str, int y, int max_scale);
 void wrapped(const char *str, int y);
 uint8_t luma(uint16_t rgb);
 void default_character();
+void default_character(bool asleep);
 void draw_icon(pocket_icon_t icon, int x, int y, int scale);
 void draw_controls(const controls_t &controls);
 void draw_notice(const char *message);
@@ -193,6 +203,9 @@ void show_app(pocket_app_id_t id);
 void go_back();
 void leave_muse();
 void launch_app(pocket_app_id_t id);
+void pat_plushie();
+void feed_plushie();
+void nap_plushie();
 
 // pocket_buttons.cpp
 controls_t current_controls();
