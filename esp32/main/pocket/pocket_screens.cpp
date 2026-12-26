@@ -124,7 +124,15 @@ void compose() {
     if (sleeping) {
         centred("Sleeping", 62, 4);
         default_character();
-        centred("Press power to wake", 650, 2);
+        // This screen stays up for as long as the reader sleeps, so it keeps what Muse last
+        // said, one line lower than the main screen has it.
+        bool said = caption_history.count > 0 && status[0];
+        if (said) {
+            rect(24, 594, W - 48, 2, 0);
+            text("Last from Muse:", 30, 609, 2);
+            wrapped(status, 641);
+        }
+        centred("Press power to wake", said ? 772 : 650, 2);
         draw_edge_arrow(true, POWER_Y);
         return;
     }
