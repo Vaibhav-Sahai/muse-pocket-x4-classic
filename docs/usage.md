@@ -66,6 +66,7 @@ before resetting the setup.
 | Pomodoro, focus done | Back | Cup: start the break | Circling arrow: reset | — |
 | Pomodoro, break done | Back | Check: finish | — | — |
 | Info | Back | — | — | — |
+| A question from Muse | Back: not now | — | Cross: no | Check: yes |
 
 In Apps and Settings, arrows at the edges of the screen show which side button is up and
 which is down.
@@ -74,6 +75,25 @@ Back returns to Apps if you opened the app from there, otherwise to the main scr
 
 One line above the icons is for messages, such as "Already asked - give it a moment",
 and, on the main screen, for the connection until the reader is connected.
+
+### Questions from Muse
+
+Your Muse can ask you a yes or no question, such as "Send the draft to Ana?". The question
+takes over the screen, whatever was open, with a thought bubble beside the character.
+
+| Button | Answer |
+| --- | --- |
+| Bottom Right | Yes |
+| Bottom Left | No |
+| Back | Not now: the question goes away and Muse is told nothing |
+
+Confirm does nothing here, so a long press of the side button cannot answer by accident.
+The icons for the answers appear about a second after the question. Until then no button
+answers, so a press that was meant for the screen before cannot.
+
+Muse gets your answer as a chat message, and you are back where you were. If the reader is
+not connected, it says so and keeps the question. A question keeps the reader awake for 5
+more minutes. Going to sleep drops it, and a sleeping reader cannot be asked.
 
 ## Settings and controls
 
@@ -200,6 +220,7 @@ which can leave a faint trace; after ten of those the display does a full refres
 | `display.draw_url` | `url`, optional `row` | Draw an image; keep the caption |
 | `pocket.set_status` | `text`, up to 240 UTF-8 bytes | Set the caption below the character |
 | `display.show_animation` | None | Return to the default character |
+| `pocket.ask` | `text`, up to 240 UTF-8 bytes | Show a [yes or no question](#questions-from-muse). The answer comes later, as a chat message that starts with "Muse Pocket answer:". Empty text takes the question back |
 
 Use a **baseline JPEG** prepared for the **480×480 character canvas**, or
 big-endian RGB565 data. Gray is converted to black and white with dithering.

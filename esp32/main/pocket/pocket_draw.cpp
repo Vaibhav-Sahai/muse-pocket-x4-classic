@@ -195,6 +195,34 @@ void draw_app_art(pocket_art_id_t art, int x, int y, int size) {
     }
 }
 
+namespace {
+void disc(int cx, int cy, int radius, uint8_t color) {
+    for (int row = -radius; row <= radius; ++row) {
+        for (int col = -radius; col <= radius; ++col) {
+            if (col * col + row * row <= radius * radius) {
+                rect(cx + col, cy + row, 1, 1, color);
+            }
+        }
+    }
+}
+
+void bubble(int cx, int cy, int radius) {
+    disc(cx, cy, radius + 4, 255); // clear of whatever the character is
+    disc(cx, cy, radius, 0);
+    disc(cx, cy, radius - 4, 255);
+}
+} // namespace
+
+// The character is wondering: a thought bubble with a question mark, in the corner where it
+// waves. Drawn over the character, never into it, like the wave.
+void draw_question_mark() {
+    constexpr int cx = 404, cy = AVATAR_Y + 62;
+    bubble(cx - 44, cy + 86, 7);
+    bubble(cx - 26, cy + 64, 12);
+    bubble(cx, cy, 52);
+    text("?", cx - 20, cy - 30, 8);
+}
+
 // Jolly wave: the character pixels are Muse-pushed, so the wave is an
 // overlay in the canvas corner — a raised hand with motion arcs,
 // alternating tilt. Drawn over a white disc so it stays readable

@@ -37,6 +37,10 @@ int64_t toast_until_us = 0;                 // transient button feedback line
 pocket_caption_history_t caption_history{}; // recent Muse captions
 int history_age = 0;                        // 0 = newest caption shown; >0 = browsing older ones
 int64_t caption_updated_us = 0;             // when the newest Muse caption arrived
+char question[241] = "";
+bool question_answerable = false;
+int question_number = 0, question_drawn = 0;
+int64_t question_drawn_us = 0;
 
 bool wifi_open = false;
 pocket_wifi_t wifi{};
@@ -243,8 +247,8 @@ extern "C" void pocket_set_status(const char *value) {
         caption_updated_us = last_status_us;
         // New caption: wave now on the character screen, else queue one
         // wave for the return to main. The app graphic stays up meanwhile.
-        switch (pocket_wave_on_caption(sleeping, !settings_open && current_view == VIEW_MAIN,
-                                       active_app >= 0)) {
+        bool main_screen = !settings_open && current_view == VIEW_MAIN && !question[0];
+        switch (pocket_wave_on_caption(sleeping, main_screen, active_app >= 0)) {
         case POCKET_WAVE_NOW:
             wave_until_us = last_status_us + WAVE_US;
             wave_phase = 0;
@@ -258,6 +262,33 @@ extern "C" void pocket_set_status(const char *value) {
             break;
         }
     });
+}
+
+extern "C" bool pocket_question(const char *value) {
+    if (!renderer) {
+        return false;
+    }
+    bool awake = locked([&] {
+        if (sleeping) {
+            return false;
+        }
+        if (!value || !value[0]) {
+            if (question[0]) {
+                close_question();
+            }
+            return true;
+        }
+        snprintf(question, sizeof(question), "%s", value);
+        ++question_number;
+        question_answerable = false; // input_task says when
+        force_full = true;
+        last_used_us = esp_timer_get_time();
+        return true;
+    });
+    if (awake) {
+        notify();
+    }
+    return awake;
 }
 
 extern "C" void pocket_wifi_show(const pocket_wifi_t *value) {

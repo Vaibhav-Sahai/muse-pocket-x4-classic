@@ -72,7 +72,8 @@ class LinkNoiseControlTxTest(unittest.TestCase):
                                                       "#define WS_RX_BUF_SIZE",
                                                       "#define IDENTITY_STREAM_ID",
                                                       "#define POCKET_INTRO_STREAM_ID",
-                                                      "#define POCKET_STATUS_STREAM_ID")))
+                                                      "#define POCKET_STATUS_STREAM_ID",
+                                                      "#define POCKET_ANSWER_STREAM_ID")))
             ws_start = control.index("#define WS_BUF_SIZE")
             ws_end = control.index("\n", ws_start)
             constants += "\n" + control[ws_start:ws_end]
