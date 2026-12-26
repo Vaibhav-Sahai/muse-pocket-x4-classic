@@ -1551,6 +1551,18 @@ static cJSON *on_ws_command(
         cJSON_AddBoolToObject(result,"ok",true);
         return result;
     }
+    if (strcmp(command, "pocket.ask") == 0) {
+        cJSON *text = cJSON_GetObjectItem(params, "text");
+        if (!cJSON_IsString(text) || !text->valuestring || strlen(text->valuestring) > 240) {
+            return command_error("invalid_params", "text must contain at most 240 UTF-8 bytes");
+        }
+        if (!pocket_question(text->valuestring)) {
+            return command_error("asleep", "the reader is going to sleep and cannot be asked");
+        }
+        cJSON *result = cJSON_CreateObject();
+        cJSON_AddBoolToObject(result, "ok", true);
+        return result;
+    }
     if (strcmp(command, "device.list_vms") == 0) {
         return list_vms_command();
     }

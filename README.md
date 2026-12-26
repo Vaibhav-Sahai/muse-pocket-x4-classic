@@ -12,6 +12,7 @@ into a small companion that shows your Muse's character and what it is doing rig
 
 - **See what your Muse is up to** without picking up your phone. It draws itself and writes its own status.
 - **Ask it from the reader** for a status, the weather or a brief of your day.
+- **Let it ask you.** Your Muse puts a yes or no question on the reader and you answer with one press.
 - **Take it out with you.** Save your home Wi-Fi and your phone's hotspot, and it switches when one drops.
 - **Use it offline too:** reading quotes and a Pomodoro timer.
 - **Keep your reader.** CrossPoint stays installed; hold Back for 3 seconds to return to it.
@@ -146,6 +147,8 @@ the [local checks](CONTRIBUTING.md#local-checks) before you open a pull request.
 One physical X4 Classic, installed through CrossPoint 2.0.0 x4c: starting, pairing, the
 character and captions, and the battery level. Adding and switching Wi-Fi networks and auto
 sleep are newer, and have only been tested in the simulator and automated tests so far.
+Questions from Muse are newer still: the reader's side is tested in the simulator, and no
+Muse has asked one yet.
 
 The reader comes with one of three display panels (SSD1677, UC8179 or UC8279). All three
 have drivers here, but we do not know which one that reader had, so none is confirmed.

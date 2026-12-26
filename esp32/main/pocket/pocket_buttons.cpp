@@ -194,9 +194,23 @@ controls_t history_controls() {
 //   The side buttons move: up and down in a menu, previous and next in Quotes and History.
 //   A long press of the one for down is Confirm, on every screen. keep_pressing() sees to
 //   that by looking up Confirm here, so the two cannot differ.
+//   A question from Muse is over every screen: Left is no and Right is yes. Confirm does
+//   nothing there, so that a long press of the side button cannot answer by accident, and
+//   nothing does until the question has been up long enough to read.
 // Call it with the lock held. The functions in it take the lock, so call those without.
 controls_t current_controls() {
     const control_t back = tap(POCKET_ICON_BACK, go_back);
+    if (question[0]) {
+        if (!question_answerable) {
+            return {};
+        }
+        return {tap(POCKET_ICON_BACK, dismiss_question),
+                {},
+                tap(POCKET_ICON_CROSS, [] { answer_question(false); }),
+                tap(POCKET_ICON_CHECK, [] { answer_question(true); }),
+                {},
+                {}};
+    }
     if (settings_open) {
         return wifi_open ? wifi_controls() : settings_controls();
     }
@@ -310,7 +324,8 @@ void start_press(press_t &press, int button, int64_t now) {
     press = {button, true, false, under_the_thumb(button), false, now, meaning_of(button)};
     if (button == BUTTON_SIDE_LEFT) {
         locked([&] {
-            side_left_used = settings_open || current_view != VIEW_MAIN || active_app >= 0;
+            side_left_used = settings_open || current_view != VIEW_MAIN || active_app >= 0 ||
+                             question[0];
         });
     }
 }
@@ -478,6 +493,19 @@ void input_task(void *) {
         }
         if (now >= next_battery) {
             next_battery = now + read_battery();
+        }
+        // A question can be answered once it has been on the screen long enough to read. A
+        // press meant for the screen before it then does nothing: it began as something else.
+        bool now_answerable = locked([&] {
+            if (!question[0] || question_answerable || question_drawn != question_number ||
+                now - question_drawn_us < QUESTION_READ_US) {
+                return false;
+            }
+            question_answerable = true;
+            return true;
+        });
+        if (now_answerable) {
+            notify(); // with the icons for the answers
         }
         // Wait for the charger's line to settle: every change redraws the screen.
         bool charging_now = digitalRead(PIN_CHARGING) == HIGH;

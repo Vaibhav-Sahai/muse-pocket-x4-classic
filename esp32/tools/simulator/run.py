@@ -54,6 +54,11 @@ def save_screens(panel, folder, ghosting):
         save("wave")
         reader.run(8)
         save("caption")
+        reader.ask("Send the draft to Ana?")
+        reader.run(5)
+        save("question")
+        reader.press("back")
+        reader.run(5)
         until_redrawn(reader.press, "power", 0.15, 0)
         save("info-toast")
         reader.run(5)
@@ -261,6 +266,8 @@ class Live:
             reader.set(action, value)
         elif action == "caption":
             reader.caption(body.decode(errors="replace"))
+        elif action == "ask":
+            reader.ask(body.decode(errors="replace"))
         elif action == "name":
             reader.set_name(body.decode(errors="replace"))
         elif action == "picture" and len(body) in (0, 480 * 480 * 2):
