@@ -12,6 +12,7 @@ typedef enum {
     POCKET_APP_BRIEF,      // Ask Muse for a morning brief caption
     POCKET_APP_HISTORY,    // Cycle previous captions
     POCKET_APP_POMODORO,   // 25/5 focus timer
+    POCKET_APP_PLUSHIE,    // Pat, feed and tuck in the plushie (local, offline)
     POCKET_APP_INFO,       // Battery / connection / caption freshness
     POCKET_APP_SETTINGS,   // Existing settings menu
 } pocket_app_id_t;
@@ -30,6 +31,7 @@ static const pocket_app_t pocket_apps[] = {
     {POCKET_APP_BRIEF, "Brief", "Muse pushes your brief", POCKET_ICON_LIST},
     {POCKET_APP_HISTORY, "History", "Past captions", POCKET_ICON_CLOCK},
     {POCKET_APP_POMODORO, "Pomodoro", "25/5 focus timer", POCKET_ICON_TOMATO},
+    {POCKET_APP_PLUSHIE, "Plushie", "Pat it, feed it, tuck it in", POCKET_ICON_HEART},
     {POCKET_APP_INFO, "Info", "Battery and connection", POCKET_ICON_INFO},
     {POCKET_APP_SETTINGS, "Settings", "Refresh, sleep, recovery", POCKET_ICON_COG},
 };

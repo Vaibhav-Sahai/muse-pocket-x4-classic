@@ -75,23 +75,24 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 240 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 415 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 526 | Reads the buttons and decides what each press does on the screen |
-| `pocket_actions.cpp` | 372 | What the presses do: toasts, quotes, captions, opening apps |
-| `pocket_screens.cpp` | 297 | What each screen shows |
-| `pocket_draw.cpp` | 260 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
+| `pocket_ui.h` | 253 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 445 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 573 | Reads the buttons and decides what each press does on the screen |
+| `pocket_actions.cpp` | 420 | What the presses do: toasts, quotes, captions, opening apps |
+| `pocket_screens.cpp` | 356 | What each screen shows |
+| `pocket_draw.cpp` | 265 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
 | `pocket_render.cpp` | 141 | Sends each frame to the panel; goes to sleep |
 | `button.c`, `.h` | 135 | Side Left once more, for pairing and setup: tap, double tap, 5-second hold |
 | `led_status.h` | 60 | SDK display API, implemented in `pocket_status.cpp` |
-| `pocket.h` | 88 | Functions Pocket files and SDK files call on each other |
-| `pocket_apps.h` | 43 | Mini-app list and menu movement |
-| `pocket_icons.h` | 500 | The icons, drawn as text |
-| `pocket_app_graphics.h` | 63 | Which art each app uses; when a caption triggers the wave |
+| `pocket.h` | 92 | Functions Pocket files and SDK files call on each other |
+| `pocket_apps.h` | 45 | Mini-app list and menu movement |
+| `pocket_icons.h` | 554 | The icons, drawn as text |
+| `pocket_app_graphics.h` | 66 | Which art each app uses; when a caption triggers the wave |
 | `pocket_app_art.h` | 10862 | Generated art. Do not edit; change `gen_app_art.py` |
 | `pocket_quotes.h` | 54 | The quotes and the picker |
 | `pocket_caption_history.h` | 52 | The last 5 captions |
 | `pocket_pomodoro.h` | 112 | Timer logic |
+| `pocket_plushie.h` | 106 | The plushie as a pet: when it is hungry or lonely, and how it counts time |
 | `pixel_font.c`, `.h` | 157 | The bitmap font |
 | `esp32/avatar/happy_anim.c`, `.h` | 142 | Picks the default character: your own, else `plushie.inc`, else a neutral icon. Awake and asleep, shown until Muse sends a character and on the Sleeping screen |
 
@@ -205,6 +206,7 @@ Image, `display.draw_url`:
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |
 | Pomodoro lengths | `pocket_pomodoro.h` |
+| The Plushie app | When it is hungry or lonely, and how it counts time: `pocket_plushie.h`. Its presses: `pat_plushie`, `feed_plushie` and `nap_plushie` in `pocket_actions.cpp`. Its screen: `pocket_screens.cpp: compose_plushie`. Its moods over time, and when it is saved: the plushie part of `pocket_buttons.cpp: input_task`, with `PLUSHIE_SAVE_US` in `pocket_ui.h`. What is saved: `pocket_status.cpp: save_settings`. The clock it lives by: `app.c: pocket_clock_seconds` |
 | App art | `esp32/tools/pocket/gen_app_art.py`, then run it to rewrite `pocket_app_art.h` |
 | Add a mini-app | See below |
 | Add a command Muse can call | `add_command` line in `noise_control.cpp: build_register_json`, and a branch in `app.c: on_ws_command` |
@@ -220,19 +222,19 @@ Image, `display.draw_url`:
 
 1. `pocket_apps.h`: add the enum value and the list entry, in the same order. The entry names an icon from `pocket_icons.h`; to draw a new one, add its enum value and picture there, also in the same order.
 2. `gen_app_art.py`: add the art and regenerate `pocket_app_art.h`.
-3. `pocket_app_graphics.h`: add a case to `pocket_art_for_app`. Add it to `pocket_app_uses_main_layout` if it shows a graphic and caption.
+3. `pocket_app_graphics.h`: add a case to `pocket_art_for_app`. Add it to `pocket_app_uses_main_layout` if it shows a graphic and caption. An app that draws its own picture, as Plushie does, skips step 2, and its case only breaks.
 4. `pocket_actions.cpp`: add a case to `launch_app`.
 5. `pocket_buttons.cpp`: add a case to `current_controls`. An app that only asks Muse something needs none; add its question to `question_for` in `pocket_actions.cpp` instead.
 6. `test_pocket_visibility.py`: update the app and art counts. `test_simulator.py`: add it to `APPS`, and its icons to `ButtonBar.SCREENS`.
 
-The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the message line and the icons, so change the row spacing in `pocket_screens.cpp: compose` too.
+The Apps menu fits 9 rows, and there are 9 now. A tenth would run into the message line and the icons, so shrink the picture above the rows or change their spacing in `pocket_screens.cpp: compose` too.
 
 ## Threads and the one lock
 
 | Who | What it does on screen |
 | --- | --- |
 | `render_task` | Draws. After startup, only this task talks to the panel |
-| `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast, battery and sleep timers, and watches the charger |
+| `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, plushie, wave, toast, battery and sleep timers, and watches the charger |
 | Main task (`app_run`) and the phone setup tasks | Set connection state. The main task also updates the Wi-Fi screen after joining a network by itself |
 | Wi-Fi request task (`wifi_request_task`), one at a time | Shows the Wi-Fi screen's list and progress, and sets connection state |
 | Muse connection task (`noise_ctrl_task`) | Sets connection state, name and caption |
@@ -260,7 +262,7 @@ Do not update the panel from a locked block or from another task. That is `rende
 
 | Check | What it catches | What it misses |
 | --- | --- | --- |
-| Pocket tests | Broken packager, quotes, history, menu movement, Pomodoro, art choice, a changed recovery pin | Never compiles the screen code |
+| Pocket tests | Broken packager, quotes, history, menu movement, Pomodoro, the plushie's moods and clock, art choice, a changed recovery pin | Never compiles the screen code |
 | [Simulator](simulator.md) | Layout, ghosting, buttons, sleep and wake, wrong panel commands | Exact timing and greys, Bluetooth, Wi-Fi, memory limits, the real Muse service |
 | SDK host tests | Broken Wi-Fi memory, pairing, tokens, image download, Muse connection | Hardware and the real Muse service |
 | CI | Compile errors, leaked secrets, all three test sets. Also shows which screens a pull request changes | Anything you can only see on the panel |

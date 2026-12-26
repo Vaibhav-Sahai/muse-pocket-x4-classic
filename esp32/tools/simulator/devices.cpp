@@ -81,7 +81,7 @@ void wires_changed() {
 
 std::mt19937 dice;
 
-std::map<std::string, int> storage; // "namespace key" -> value
+std::map<std::string, uint32_t> storage; // "namespace key" -> value
 std::map<nvs_handle_t, std::string> open_handles;
 
 std::string storage_path() {
@@ -119,7 +119,7 @@ void seed_random(uint32_t seed) {
 void load_storage() {
     std::ifstream file(storage_path());
     std::string space, key;
-    int value;
+    uint32_t value;
     while (file >> space >> key >> value) {
         storage[space + " " + key] = value;
     }
@@ -384,6 +384,20 @@ esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value) {
 }
 
 esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value) {
+    storage[open_handles.at(handle) + key] = value;
+    return ESP_OK;
+}
+
+esp_err_t nvs_get_u32(nvs_handle_t handle, const char *key, uint32_t *value) {
+    auto found = storage.find(open_handles.at(handle) + key);
+    if (found == storage.end()) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+    *value = found->second;
+    return ESP_OK;
+}
+
+esp_err_t nvs_set_u32(nvs_handle_t handle, const char *key, uint32_t value) {
     storage[open_handles.at(handle) + key] = value;
     return ESP_OK;
 }

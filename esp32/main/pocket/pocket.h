@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,6 +19,9 @@ void pocket_toast(const char *text);
 // Whether the last press of Side Left was for the screen: it began in a menu or an app, or it
 // was a left-handed long press, which is Confirm. Then it must not open or reset the setup.
 bool pocket_uses_side_left(void);
+// Seconds on the reader's own clock. It runs on through sleep and restarts, and starts
+// again from zero when the battery has been empty. It is not the time of day.
+uint32_t pocket_clock_seconds(void);
 
 // What pocket_request_caption() can ask the paired Muse for.
 enum {
