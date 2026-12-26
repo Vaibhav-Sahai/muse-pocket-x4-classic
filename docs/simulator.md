@@ -9,7 +9,8 @@ esp32/tools/simulator/run.py
 ```
 
 This opens a page with the reader on it. Press its buttons with the mouse or keyboard,
-send captions and a character, change the battery, start charging, or drop the connection.
+send captions, a question and a character, change the battery, start charging, or drop the
+connection.
 **Save a source file and the page shows the new code within about a second, on the screen
 you were on.** It rebuilds, then repeats everything you did since the last restart. If your
 change makes those presses lead somewhere else, press **Restart** to start afresh. Compiler

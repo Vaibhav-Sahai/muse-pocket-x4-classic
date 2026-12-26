@@ -68,6 +68,7 @@ before resetting the setup.
 | Plushie | Back | Heart: a pat | Cookie: a snack | Moon: a nap |
 | Plushie, napping | Back | Heart: a pat wakes it | — | — |
 | Info | Back | — | — | — |
+| A question from Muse | Back: not now | — | Cross: no | Check: yes |
 
 In Apps and Settings, arrows at the edges of the screen show which side button is up and
 which is down.
@@ -76,6 +77,25 @@ Back returns to Apps if you opened the app from there, otherwise to the main scr
 
 One line above the icons is for messages, such as "Already asked - give it a moment",
 and, on the main screen, for the connection until the reader is connected.
+
+### Questions from Muse
+
+Your Muse can ask you a yes or no question, such as "Send the draft to Ana?". The question
+takes over the screen, whatever was open, with a thought bubble beside the character.
+
+| Button | Answer |
+| --- | --- |
+| Bottom Right | Yes |
+| Bottom Left | No |
+| Back | Not now: the question goes away and Muse is told nothing |
+
+Confirm does nothing here, so a long press of the side button cannot answer by accident.
+The icons for the answers appear about a second after the question. Until then no button
+answers, so a press that was meant for the screen before cannot.
+
+Muse gets your answer as a chat message, and you are back where you were. If the reader is
+not connected, it says so and keeps the question. A question keeps the reader awake for 5
+more minutes. Going to sleep drops it, and a sleeping reader cannot be asked.
 
 ## Settings and controls
 
@@ -87,7 +107,7 @@ rows and **Confirm** changes the selected one.
 | Refresh | 2, 5, 15 or 30 seconds |
 | Hand | Right or left: which side button is down and, with a long press, Confirm |
 | Wi-Fi | The network in use and the saved ones: join, add or forget one |
-| Sleep | Show a "Sleeping" screen and stop live updates |
+| Sleep | Show a "Sleeping" screen, with the last caption from Muse, and stop live updates |
 | Auto sleep | On or off: [sleep by itself](#sleep) after 5 minutes without use. It starts on |
 | Return to CrossPoint | Hold Confirm for 3 seconds to return |
 
@@ -101,7 +121,8 @@ holding Back only shows a message.
 
 The reader goes to sleep after 5 minutes without a button press or a new caption or picture
 from Muse. Tap **Power** to wake it; it then reconnects. While it sleeps, Muse cannot reach it
-and new captions do not show.
+and new captions do not show. The Sleeping screen keeps the last caption Muse sent, under
+"Last from Muse:", so you can still read it.
 
 It stays awake while a Pomodoro is running or paused, while a phone is pairing, and while it
 is adding or joining a network. It does sleep while charging. To keep it on, for example as a
@@ -225,6 +246,7 @@ which can leave a faint trace; after ten of those the display does a full refres
 | `display.draw_url` | `url`, optional `row` | Draw an image; keep the caption |
 | `pocket.set_status` | `text`, up to 240 UTF-8 bytes | Set the caption below the character |
 | `display.show_animation` | None | Return to the default character |
+| `pocket.ask` | `text`, up to 240 UTF-8 bytes | Show a [yes or no question](#questions-from-muse). The answer comes later, as a chat message that starts with "Muse Pocket answer:". Empty text takes the question back |
 
 Use a **baseline JPEG** prepared for the **480×480 character canvas**, or
 big-endian RGB565 data. Gray is converted to black and white with dithering.

@@ -68,6 +68,12 @@ static std::atomic<int> s_pocket_status_pending{0}; // 0 none, else a POCKET_ASK
 static std::atomic<int64_t> s_pocket_status_last_us{0};
 // Shortest gap between two button-pressed requests to Muse.
 static constexpr int64_t POCKET_ASK_MIN_GAP_US = 15000000;
+// The answer to a question Muse asked with pocket.ask: written by the UI task, sent by the
+// session loop on a stream of its own. 0 none, 1 being written, 2 ready to send.
+#define POCKET_ANSWER_STREAM_ID 6
+static std::atomic<int> s_pocket_answer_state{0};
+static bool s_pocket_answer_yes = false;
+static char s_pocket_answer_question[241] = {};
 // Without include_markdown the identity reply is ~3 KB of JSON, mostly avatar
 // asset paths. Held only until it is parsed.
 #define IDENTITY_BODY_MAX  8192
@@ -980,6 +986,19 @@ extern "C" int pocket_request_caption(int kind) {
     return POCKET_ASK_QUEUED;
 }
 
+// Queue the answer to pocket.ask; the session loop sends it. Not rate limited: there is one
+// answer to a question, and Muse is waiting for it.
+extern "C" int pocket_answer(bool yes, const char *question) {
+    if (!s_connected) return POCKET_ASK_NOT_CONNECTED;
+    int none = 0;
+    if (!s_pocket_answer_state.compare_exchange_strong(none, 1)) return POCKET_ASK_BUSY;
+    s_pocket_answer_yes = yes;
+    snprintf(s_pocket_answer_question, sizeof(s_pocket_answer_question), "%s",
+             question ? question : "");
+    s_pocket_answer_state.store(2);
+    return POCKET_ASK_QUEUED;
+}
+
 // ---- JSON message builders -------------------------------------------------
 
 static cJSON *string_param(const char *description) {
@@ -1076,6 +1095,18 @@ static char *build_register_json(void) {
     cJSON* status_required=cJSON_CreateObject();
     cJSON_AddItemToObject(status_required,"text",string_param("Current activity or status, up to 240 UTF-8 bytes. Use plain ASCII for this pixel font."));
     add_command(commands,"pocket.set_status","Update the caption below the character. The character remains visible. Send meaningful updates; the device batches screen refreshes.",status_required,nullptr);
+    cJSON *ask_required = cJSON_CreateObject();
+    cJSON_AddItemToObject(ask_required, "text",
+                          string_param("The question, up to 240 UTF-8 bytes of plain ASCII; "
+                                       "4 lines of 35 characters are visible. Empty text "
+                                       "takes the question off the screen."));
+    add_command(commands, "pocket.ask",
+                "Ask me one yes or no question on the reader. It stays on the screen until I "
+                "press Yes or No, or dismiss it. This command returns at once; my answer "
+                "comes later as a chat message that starts with \"Muse Pocket answer:\". "
+                "No message means I dismissed it or the reader went to sleep. A sleeping "
+                "reader cannot be asked.",
+                ask_required, nullptr);
     cJSON_AddItemToObject(params, "commands_v2", commands);
     cJSON_AddItemToObject(root, "params", params);
 
@@ -1662,6 +1693,22 @@ static session_result_t run_session(stack_monitor_t *stack) {
             }
         }
 
+        // The answer to pocket.ask. If it cannot be sent, the screen says so: Muse is
+        // waiting for it.
+        if (s_register_acked && s_pocket_answer_state.load() == 2) {
+            static char message[400]; // not on this task's stack, which TLS needs
+            snprintf(message, sizeof(message),
+                     "Muse Pocket answer: I pressed %s on the reader, in answer to your "
+                     "question: \"%s\"",
+                     s_pocket_answer_yes ? "Yes" : "No", s_pocket_answer_question);
+            s_pocket_answer_state.store(0);
+            if (!pocket_chat_request(tls, session, svc_scratch, env_scratch, ws_buf,
+                                     POCKET_ANSWER_STREAM_ID, message)) {
+                ESP_LOGW(TAG, "Muse Pocket answer failed to send");
+                pocket_toast("Muse did not get your answer");
+            }
+        }
+
         // RX: try to receive a WS frame (non-blocking)
         ssize_t n = ws_recv_frame_nonblock(tls, rx_buf, WS_RX_BUF_SIZE);
         if (n > 0) {
@@ -1700,6 +1747,11 @@ static session_result_t run_session(stack_monitor_t *stack) {
                         (frame.response.status < 200 || frame.response.status >= 300)) {
                         ESP_LOGW(TAG, "Muse Pocket status request refused: %d",
                                  frame.response.status);
+                    }
+                } else if (frame.stream_id == POCKET_ANSWER_STREAM_ID) {
+                    if (frame.kind == ServiceFrameKind::Response &&
+                        (frame.response.status < 200 || frame.response.status >= 300)) {
+                        ESP_LOGW(TAG, "Muse Pocket answer refused: %d", frame.response.status);
                     }
                 } else if (frame.kind == ServiceFrameKind::BodyChunk) {
                     process_inbound_body_chunk(frame.body_chunk.data,

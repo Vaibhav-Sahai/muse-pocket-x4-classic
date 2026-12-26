@@ -65,6 +65,15 @@ void network_name(const char *name, char *out, size_t size) {
     }
 }
 
+// Muse's own picture, or the plushie until it sends one.
+void draw_character() {
+    if (custom_avatar) {
+        memcpy(canvas + AVATAR_Y * W, avatar, AVATAR * W);
+    } else {
+        default_character();
+    }
+}
+
 void compose_setup_wifi() {
     centred("Add network", 52, 4);
     text("1. On your phone, join this Wi-Fi", 36, 130, 2);
@@ -174,11 +183,30 @@ void compose() {
     if (sleeping) {
         centred("Sleeping", 62, 4);
         default_character();
-        centred("Press power to wake", 650, 2);
+        // This screen stays up for as long as the reader sleeps, so it keeps what Muse last
+        // said, one line lower than the main screen has it.
+        bool said = caption_history.count > 0 && status[0];
+        if (said) {
+            rect(24, 594, W - 48, 2, 0);
+            text("Last from Muse:", 30, 609, 2);
+            wrapped(status, 641);
+        }
+        centred("Press power to wake", said ? 772 : 650, 2);
         draw_edge_arrow(true, POWER_Y);
         return;
     }
     draw_controls(current_controls());
+    if (question[0]) { // over whatever was open, which comes back when it is answered
+        centred(title, 60, 4);
+        draw_character();
+        draw_question_mark();
+        rect(24, 594, W - 48, 2, 0);
+        wrapped(question, 609);
+        char line[48];
+        snprintf(line, sizeof(line), "%.24s is asking", title);
+        finish(line);
+        return;
+    }
     if (current_view == VIEW_APPS) {
         centred("Apps", 52, 4);
         draw_app_art(POCKET_ART_LAUNCHER, (W - 174) / 2, 92, 174);
@@ -306,10 +334,8 @@ void compose() {
     }
     if (active_app >= 0) {
         draw_app_art(pocket_art_for_app(pocket_apps[active_app].id), 0, AVATAR_Y, AVATAR);
-    } else if (custom_avatar) {
-        memcpy(canvas + AVATAR_Y * W, avatar, AVATAR * W);
     } else {
-        default_character();
+        draw_character();
     }
     if (active_app < 0 && esp_timer_get_time() < wave_until_us) {
         draw_wave_overlay();
