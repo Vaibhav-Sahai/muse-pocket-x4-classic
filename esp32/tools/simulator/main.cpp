@@ -336,7 +336,7 @@ std::string state_json() {
         << ", \"auto_sleep\": " << flag(auto_sleep) << ", \"asks\": " << asks
         << ", \"setups_opened\": " << setups_opened
         << ", \"question\": " << quoted(question) << ", \"answers\": " << answers
-        << ", \"last_answer\": " << quoted(last_answer)
+        << ", \"last_answer\": " << quoted(last_answer.c_str())
         << ", \"last_ask\": " << last_ask << ", \"boot_confirmed\": "
         << flag(pocket_local_boot_ready()) << ", \"warnings\": " << sim::warnings << "}";
     return out.str();
