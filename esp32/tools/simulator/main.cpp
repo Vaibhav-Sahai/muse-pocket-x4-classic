@@ -97,6 +97,9 @@ void load_ink() {
 enum Link { ONLINE, OFFLINE, UNPAIRED };
 const char *const link_names[] = {"online", "offline", "unpaired"};
 Link link_state = ONLINE;
+// The reader's own clock when this boot began, in microseconds. reader.py carries it from
+// one boot to the next, as the chip's RTC timer does through sleep and restarts.
+int64_t clock_at_boot = 0;
 bool phone_connected = false, confirm_wanted = false, session_up = false;
 bool auto_reply = false;
 std::string agent_name = "Muse";
@@ -302,11 +305,15 @@ const char *screen_name() {
         return "info";
     case VIEW_POMO:
         return "pomodoro";
+    case VIEW_PLUSHIE:
+        return "plushie";
     case VIEW_MAIN:
         break;
     }
     return active_app >= 0 ? pocket_apps[active_app].name : "main";
 }
+
+const char *const plushie_moods[] = {"new", "happy", "hungry", "lonely", "napping"};
 
 std::string state_json() {
     using namespace pocket_ui;
@@ -326,6 +333,11 @@ std::string state_json() {
         << ", \"connection\": " << quoted(connection(state))
         << ", \"link\": " << quoted(link_names[link_state]) << ", \"battery\": " << battery
         << ", \"charging\": " << flag(charging)
+        << ", \"clock\": " << pocket_clock_seconds()
+        << ", \"plushie\": " << quoted(plushie_moods[pocket_plushie_mood(&plushie)])
+        << ", \"pats\": " << plushie.pats << ", \"snacks\": " << plushie.snacks
+        << ", \"plushie_day\": " << pocket_plushie_day(&plushie)
+        << ", \"days_alone\": " << pocket_plushie_days_alone(&plushie)
         << ", \"crosspoint_ready\": " << flag(recovery) << ", \"cadence\": " << cadence
         << ", \"left_handed\": " << flag(left_handed)
         << ", \"auto_sleep\": " << flag(auto_sleep) << ", \"asks\": " << asks
@@ -376,6 +388,10 @@ bool run_command(const std::string &line, const std::string &data) {
         sim::set_gauge(rest);
     } else if (command == "charging") {
         words >> sim::world.charging;
+    } else if (command == "clock") { // what the reader's own clock says now
+        int64_t us = 0;
+        words >> us;
+        clock_at_boot = us - sim::now();
     } else if (command == "verified") {
         words >> sim::world.crosspoint_verified;
     } else if (command == "autoreply") {
@@ -517,6 +533,11 @@ int pocket_wifi_request(int request, const char *name) {
 
 void pocket_wifi_stop(void) {
     wifi_stop = true;
+}
+
+// app.c's, on the simulated clock.
+uint32_t pocket_clock_seconds(void) {
+    return uint32_t((clock_at_boot + sim::now()) / 1000000);
 }
 
 // noise_control.cpp's answers. reader.py reads the minimum gap out of that file.

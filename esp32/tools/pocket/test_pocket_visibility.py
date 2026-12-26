@@ -1,7 +1,7 @@
 """Host tests for the X4 Classic mini-app pure logic headers.
 
 Compiles a small C harness against the header-only logic (quote rotation,
-caption history, app navigation, pomodoro state machine) and runs it.
+caption history, app navigation, pomodoro state machine, the plushie) and runs it.
 """
 import subprocess
 import tempfile
@@ -19,6 +19,7 @@ HARNESS = r"""
 #include "pocket_apps.h"
 #include "pocket_pomodoro.h"
 #include "pocket_app_graphics.h"
+#include "pocket_plushie.h"
 
 int main(void) {
     // Quotes: count, ASCII, caption fit, no immediate repeats.
@@ -57,7 +58,7 @@ int main(void) {
     assert(strcmp(pocket_caption_history_get(&h, 4), "cap4") == 0);
 
     // App navigation wraps both ways.
-    assert(pocket_app_count == 8);
+    assert(pocket_app_count == 9);
     assert(pocket_app_nav(0, -1) == (int)pocket_app_count - 1);
     assert(pocket_app_nav((int)pocket_app_count - 1, +1) == 0);
     assert(pocket_app_nav(3, +1) == 4);
@@ -111,11 +112,16 @@ int main(void) {
 
     // App graphics: every app maps to a distinct embedded bitmap,
     // plus the launcher; bitmaps are 480x480 1bpp and non-blank.
+    // Plushie has none: it draws the character itself.
     assert(POCKET_ART_COUNT == 9);
     assert(POCKET_APP_ART_BYTES == 480 * 480 / 8);
     int seen[POCKET_ART_COUNT] = {0};
     for (size_t i = 0; i < pocket_app_count; i++) {
         pocket_art_id_t art = pocket_art_for_app(pocket_apps[i].id);
+        if (pocket_apps[i].id == POCKET_APP_PLUSHIE) {
+            assert(art == POCKET_ART_LAUNCHER);
+            continue;
+        }
         assert(art >= 0 && art < POCKET_ART_COUNT);
         assert(!seen[art]); // distinct graphic per app
         seen[art] = 1;
@@ -137,6 +143,7 @@ int main(void) {
     assert(pocket_app_uses_main_layout(POCKET_APP_BRIEF));
     assert(pocket_app_uses_main_layout(POCKET_APP_HISTORY));
     assert(!pocket_app_uses_main_layout(POCKET_APP_POMODORO));
+    assert(!pocket_app_uses_main_layout(POCKET_APP_PLUSHIE));
     assert(!pocket_app_uses_main_layout(POCKET_APP_INFO));
     assert(!pocket_app_uses_main_layout(POCKET_APP_SETTINGS));
 
@@ -147,6 +154,49 @@ int main(void) {
     assert(pocket_wave_on_caption(0, 0, 0) == POCKET_WAVE_PENDING);
     assert(pocket_wave_on_caption(1, 1, 0) == POCKET_WAVE_NONE);
     assert(pocket_wave_on_caption(1, 0, 1) == POCKET_WAVE_NONE);
+
+    // Plushie: new until the first pat or snack, and it does not age before that.
+    pocket_plushie_t pet = {0};
+    assert(!pocket_plushie_tick(&pet, 5000));
+    assert(!pocket_plushie_tick(&pet, 5000 + 10 * 86400));
+    assert(pet.age_s == 0 && pocket_plushie_mood(&pet) == POCKET_PLUSHIE_NEW);
+    assert(pocket_plushie_day(&pet) == 0 && pocket_plushie_days_alone(&pet) == 0);
+    // Hungry until it has eaten, and 8 hours after; it eats only when hungry.
+    uint32_t met = 900000, fed = met + 60;
+    assert(!pocket_plushie_pat(&pet, met));
+    assert(pet.pats == 1 && pet.age_s == 0 && pocket_plushie_day(&pet) == 1);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HUNGRY);
+    assert(pocket_plushie_feed(&pet, fed));
+    assert(pet.snacks == 1 && pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HAPPY);
+    assert(!pocket_plushie_feed(&pet, fed + 60) && pet.snacks == 1);
+    pocket_plushie_tick(&pet, fed + POCKET_PLUSHIE_HUNGRY_S - 1);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HAPPY);
+    pocket_plushie_tick(&pet, fed + POCKET_PLUSHIE_HUNGRY_S);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HUNGRY);
+    // Lonely 2 days after the last pat or snack, which comes before hungry.
+    pocket_plushie_tick(&pet, fed + POCKET_PLUSHIE_LONELY_S - 1);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HUNGRY);
+    assert(pocket_plushie_days_alone(&pet) == 1);
+    pocket_plushie_tick(&pet, fed + POCKET_PLUSHIE_LONELY_S);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_LONELY);
+    assert(pocket_plushie_days_alone(&pet) == 2 && pocket_plushie_day(&pet) == 3);
+    // A nap hides the rest. A pat ends it, and says that it had been lonely.
+    pocket_plushie_nap(&pet);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_NAPPING);
+    assert(pocket_plushie_pat(&pet, fed + POCKET_PLUSHIE_LONELY_S));
+    assert(!pet.napping && pet.pats == 2 && pocket_plushie_days_alone(&pet) == 0);
+    assert(pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HUNGRY);
+    assert(pocket_plushie_feed(&pet, fed + POCKET_PLUSHIE_LONELY_S));
+    assert(pet.snacks == 2 && pocket_plushie_mood(&pet) == POCKET_PLUSHIE_HAPPY);
+    // A clock that starts again or is set adds no time, and says so, to be saved.
+    uint32_t age = pet.age_s;
+    assert(pocket_plushie_tick(&pet, 7) && pet.age_s == age && pet.clock_s == 7);
+    assert(!pocket_plushie_tick(&pet, 107) && pet.age_s == age + 100);
+    assert(pocket_plushie_tick(&pet, 1800000000u) && pet.age_s == age + 100);
+    assert(!pocket_plushie_tick(&pet, 1800000000u + POCKET_PLUSHIE_CLOCK_SET_S));
+    assert(pet.age_s == age + 100 + POCKET_PLUSHIE_CLOCK_SET_S);
+    assert(pocket_plushie_tick(&pet, 1800000000u + 2 * POCKET_PLUSHIE_CLOCK_SET_S + 1));
+    assert(pet.age_s == age + 100 + POCKET_PLUSHIE_CLOCK_SET_S);
 
     printf("all pocket visibility logic tests passed\n");
     return 0;

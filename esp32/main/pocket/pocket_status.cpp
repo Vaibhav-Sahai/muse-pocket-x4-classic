@@ -53,6 +53,10 @@ int wave_phase = 0;
 int64_t wave_phase_us = 0;
 pocket_pomodoro_t pomodoro{};
 bool pomodoro_ready = false;
+pocket_plushie_t plushie{};
+plushie_reaction_t plushie_reaction = PLUSHIE_CALM;
+int64_t plushie_reaction_until_us = 0;
+int64_t plushie_save_at_us = 0;
 i2c_master_dev_handle_t gauge;
 
 namespace {
@@ -66,8 +70,10 @@ i2c_master_bus_handle_t i2c_bus;
 void save_settings() {
     int cadence_now;
     bool left_now, auto_sleep_now;
+    pocket_plushie_t plushie_now;
     {
         Locked hold;
+        plushie_now = plushie;
         cadence_now = cadence;
         left_now = left_handed;
         auto_sleep_now = auto_sleep;
@@ -79,6 +85,16 @@ void save_settings() {
     nvs_set_u8(h, "cadence", cadence_now);
     nvs_set_u8(h, "left_hand", left_now);
     nvs_set_u8(h, "auto_sleep", auto_sleep_now);
+    if (pocket_plushie_met(&plushie_now)) {
+        // The clock first. If power fails between the two, the plushie misses the time
+        // since the last save; the other way round it would live through it twice.
+        nvs_set_u32(h, "pl_clock", plushie_now.clock_s);
+        nvs_set_u32(h, "pl_age", plushie_now.age_s);
+        nvs_set_u32(h, "pl_fed", plushie_now.fed_s);
+        nvs_set_u32(h, "pl_cared", plushie_now.cared_s);
+        nvs_set_u32(h, "pl_pats", plushie_now.pats);
+        nvs_set_u32(h, "pl_snacks", plushie_now.snacks);
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -101,7 +117,21 @@ void load_settings() {
         if (nvs_get_u8(h, "auto_sleep", &value) == ESP_OK) {
             auto_sleep = value != 0;
         }
+        pocket_plushie_t saved{};
+        if (nvs_get_u32(h, "pl_clock", &saved.clock_s) == ESP_OK &&
+            nvs_get_u32(h, "pl_age", &saved.age_s) == ESP_OK &&
+            nvs_get_u32(h, "pl_fed", &saved.fed_s) == ESP_OK &&
+            nvs_get_u32(h, "pl_cared", &saved.cared_s) == ESP_OK &&
+            nvs_get_u32(h, "pl_pats", &saved.pats) == ESP_OK &&
+            nvs_get_u32(h, "pl_snacks", &saved.snacks) == ESP_OK &&
+            saved.fed_s <= saved.age_s && saved.cared_s <= saved.age_s) {
+            plushie = saved;
+        }
         nvs_close(h);
+    }
+    // The time asleep counts. A clock that started again does not, and is saved.
+    if (pocket_plushie_tick(&plushie, pocket_clock_seconds())) {
+        plushie_save_at_us = 1; // at once
     }
 }
 

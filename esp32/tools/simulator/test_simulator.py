@@ -17,7 +17,8 @@ from run import Live
 import reader
 from reader import MAIN, PANELS, Crash, Reader, build, png
 
-APPS = ("Status", "Quotes", "Weather", "Brief", "History", "Pomodoro", "Info", "Settings")
+APPS = ("Status", "Quotes", "Weather", "Brief", "History", "Pomodoro", "Plushie", "Info",
+        "Settings")
 ICONS = {"".join(re.findall('"([.#]{14})"', art)): name for name, art in re.findall(
     r"// ([A-Z]+)\n((?: +\"[.#]{14}\",\n){14})", (MAIN / "pocket" / "pocket_icons.h").read_text())}
 
@@ -505,7 +506,10 @@ class ButtonBar(Simulated):
         "pomodoro running": (("confirm", 5, "confirm", "confirm"), ("BACK", "PAUSE", None, None)),
         "pomodoro paused": (("confirm", 5, "confirm", "confirm", "confirm"),
                             ("BACK", "PLAY", "AGAIN", None)),
-        "info": (("confirm", 6, "confirm"), ("BACK", None, None, None)),
+        "plushie": (("confirm", 6, "confirm"), ("BACK", "HEART", "COOKIE", "MOON")),
+        "plushie napping": (("confirm", 6, "confirm", "bottom_right"),
+                            ("BACK", "HEART", None, None)),
+        "info": (("confirm", 7, "confirm"), ("BACK", None, None, None)),
         "settings, refresh": (("back",), ("BACK", "CHECK", "MINUS", "PLUS")),
         "settings, hand": (("back", 1), ("BACK", "CHECK", None, None)),
         "settings, wifi": (("back", 2), ("BACK", "CHECK", None, None)),
@@ -715,6 +719,210 @@ class Apps(Simulated):
         reader.press("back")
         self.assertEqual(reader.state()["screen"], "main")
         self.assertEqual(reader.state()["status"], "Caption 7.")
+
+
+class Plushie(Simulated):
+    """Apps > Plushie: a pet that is patted, fed and tucked in, and remembers it."""
+    HOUR, DAY = 3600, 86400
+    BAR = ("BACK", "HEART", "COOKIE", "MOON")
+
+    def open(self, reader):
+        reader.press("confirm")
+        move_to(reader, APPS.index("Plushie"))
+        reader.press("confirm")
+        self.assertEqual(reader.state()["screen"], "plushie")
+
+    def cared_for(self):
+        """A reader with the app open, and a plushie that was patted and fed a moment ago."""
+        reader = self.ready()
+        self.open(reader)
+        reader.press("confirm")
+        reader.press("bottom_left", wait=8) # it is saved, and has calmed down
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        return reader
+
+    def sleep(self, reader, seconds):
+        """Asleep for that long, then awake and connected again."""
+        reader.press("power", seconds=3.5, wait=6)
+        self.assertTrue(reader.state()["asleep"])
+        reader.run(seconds)
+        reader.press("power", wait=20)
+        self.assertFalse(reader.state()["asleep"])
+
+    def plushie(self, reader):
+        state = reader.state()
+        return state["plushie"], state["pats"], state["snacks"]
+
+    def saved(self, reader):
+        """What is in flash, by name."""
+        file = Path(reader.state_dir, "settings.txt")
+        lines = file.read_text().split("\n") if file.exists() else []
+        return {key: int(value) for _, key, value in map(str.split, filter(None, lines))}
+
+    def big_icon(self, reader, over_its_head=False):
+        """The one beside the plushie's head, or over it."""
+        left, top = (205, 120) if over_its_head else (376, 120)
+        frame = reader.frame()
+        art = "".join("#" if frame[(top + y * 5) * 480 + left + x * 5] == 0 else "."
+                      for y in range(14) for x in range(14))
+        return None if "#" not in art else ICONS.get(art, "not an icon")
+
+    def test_a_new_one_wants_a_pat_and_then_food(self):
+        reader = self.ready()
+        self.open(reader)
+        self.assertEqual(self.plushie(reader), ("new", 0, 0))
+        self.assertEqual(reader.state()["plushie_day"], 0)
+        self.assertEqual(button_bar(reader), self.BAR)
+        self.assertEqual(side_icons(reader), (None, None))
+        self.assertIsNone(self.big_icon(reader))
+        reader.press("confirm", wait=2)
+        self.assertEqual(self.big_icon(reader), "HEART")
+        reader.run(6) # what it did about the pat is over
+        self.assertEqual(self.plushie(reader), ("hungry", 1, 0)) # it has never eaten
+        self.assertEqual(reader.state()["plushie_day"], 1)
+        self.assertEqual(self.big_icon(reader), "COOKIE")
+        hungry = reader.frame()
+        reader.press("bottom_left", wait=2)
+        self.assertEqual(self.big_icon(reader), "COOKIE")
+        self.assertNotEqual(reader.frame(), hungry) # eating it, not thinking of it
+        reader.run(6)
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        self.assertIsNone(self.big_icon(reader))
+        self.assert_clean(reader)
+
+    def test_it_does_not_eat_when_it_is_not_hungry(self):
+        reader = self.cared_for()
+        reader.press("bottom_left", wait=1)
+        self.assertEqual(reader.state()["toast"], "It is not hungry")
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        self.assertIsNone(self.big_icon(reader))
+
+    def test_it_is_hungry_again_after_eight_hours(self):
+        reader = self.cared_for()
+        self.sleep(reader, 7 * self.HOUR)
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        self.sleep(reader, self.HOUR) # asleep or awake, it is all time
+        self.assertEqual(self.plushie(reader), ("hungry", 1, 1))
+        self.open(reader)
+        self.assertEqual(self.big_icon(reader), "COOKIE")
+        reader.press("bottom_left", wait=8)
+        self.assertEqual(self.plushie(reader), ("happy", 1, 2))
+        self.assert_clean(reader)
+
+    def test_it_is_lonely_after_two_days_and_a_pat_mends_it(self):
+        reader = self.cared_for()
+        self.sleep(reader, 47 * self.HOUR)
+        self.assertEqual(self.plushie(reader)[0], "hungry") # not two days yet
+        self.sleep(reader, 2 * self.DAY + self.HOUR)
+        state = reader.state()
+        self.assertEqual((state["plushie"], state["days_alone"], state["plushie_day"]),
+                         ("lonely", 4, 5))
+        reader.press("confirm")
+        move_to(reader, APPS.index("Plushie"))
+        misses_you = reader.frame() # Apps says so beside its name
+        reader.press("confirm")
+        self.assertEqual(self.big_icon(reader, over_its_head=True), "RAIN")
+        self.assertEqual(button_bar(reader), self.BAR)
+        reader.press("confirm", wait=2)
+        self.assertEqual(self.big_icon(reader), "HEART")
+        reader.run(6)
+        state = reader.state()
+        self.assertEqual((state["plushie"], state["days_alone"], state["pats"]), ("hungry", 0, 2))
+        reader.press("back")
+        self.assertEqual((reader.state()["screen"], reader.state()["row"]),
+                         ("apps", APPS.index("Plushie")))
+        self.assertNotEqual(reader.frame(), misses_you)
+        self.assert_clean(reader)
+
+    def test_a_nap_lasts_until_a_pat(self):
+        reader = self.cared_for()
+        awake = reader.frame()
+        reader.press("bottom_right")
+        self.assertEqual(self.plushie(reader), ("napping", 1, 1))
+        self.assertEqual(button_bar(reader), ("BACK", "HEART", None, None))
+        asleep = reader.frame()
+        for button in ("bottom_left", "bottom_right", "side_left", "side_right"):
+            reader.press(button, wait=2)
+            self.assertEqual((reader.frame(), self.plushie(reader)), (asleep, ("napping", 1, 1)))
+        reader.press("back")
+        reader.press("confirm") # Apps is on its row still
+        self.assertEqual((reader.state()["screen"], reader.frame()), ("plushie", asleep))
+        reader.press("confirm", wait=8)
+        self.assertEqual(self.plushie(reader), ("happy", 2, 1))
+        self.assertEqual(button_bar(reader), self.BAR)
+        self.assertNotEqual(reader.frame(), awake) # two pats now
+        self.assert_clean(reader)
+
+    def test_it_is_saved_two_seconds_after_the_last_press(self):
+        reader = self.ready()
+        self.open(reader)
+        for _ in range(3):
+            reader.press("confirm", wait=1)
+        self.assertEqual(self.plushie(reader)[1], 3)
+        self.assertNotIn("pl_pats", self.saved(reader)) # three pats are one write
+        reader.run(1.5)
+        self.assertEqual(self.saved(reader)["pl_pats"], 3)
+        # Sleep takes a 3-second hold, so no pat can be lost to it.
+        reader.press("confirm", wait=0)
+        reader.press("power", seconds=3.5, wait=6)
+        self.assertTrue(reader.state()["asleep"])
+        self.assertEqual(self.saved(reader)["pl_pats"], 4)
+        reader.press("power", wait=20)
+        self.assertEqual(self.plushie(reader), ("hungry", 4, 0))
+        reader.restart()
+        reader.run(20)
+        self.assertEqual(self.plushie(reader), ("hungry", 4, 0))
+        self.assert_clean(reader)
+
+    def test_one_that_was_never_touched_is_not_saved(self):
+        reader = self.ready()
+        self.open(reader)
+        reader.press("bottom_right") # a nap is not kept
+        reader.press("back", wait=8)
+        self.assertNotIn("pl_clock", self.saved(reader))
+        reader.restart()
+        reader.run(20)
+        self.assertEqual(self.plushie(reader), ("new", 0, 0))
+
+    def test_a_clock_that_starts_again_adds_no_time(self):
+        reader = self.cared_for()
+        self.sleep(reader, 3 * self.HOUR)
+        self.assertGreater(self.saved(reader)["pl_clock"], 0)
+        reader.cut_power() # the battery was empty: nobody knows for how long
+        reader.run(20)
+        state = reader.state()
+        self.assertLess(state["clock"], 60)
+        self.assertEqual((state["plushie"], state["plushie_day"]), ("happy", 1))
+        self.assertLess(self.saved(reader)["pl_clock"], 60) # the new starting point
+        self.sleep(reader, 3 * self.DAY) # and from there it counts again
+        state = reader.state()
+        self.assertEqual((state["plushie"], state["days_alone"]), ("lonely", 3))
+        self.assert_clean(reader)
+
+    def test_a_clock_that_is_set_adds_no_time(self):
+        reader = self.cared_for()
+        reader.set_clock(57 * 365 * self.DAY) # other firmware set it to the date
+        reader.run(8)
+        state = reader.state()
+        self.assertEqual((state["plushie"], state["plushie_day"]), ("happy", 1))
+        reader.restart()
+        reader.run(20)
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        reader.skip(self.DAY)
+        reader.run(1)
+        state = reader.state()
+        self.assertEqual((state["plushie"], state["plushie_day"], state["days_alone"]),
+                         ("hungry", 2, 1))
+        self.assert_clean(reader)
+
+    def test_the_mood_changes_while_you_look(self):
+        reader = self.cared_for()
+        before = reader.frame()
+        reader.skip(9 * self.HOUR)
+        reader.run(3)
+        self.assertEqual(self.plushie(reader)[0], "hungry")
+        self.assertEqual(self.big_icon(reader), "COOKIE")
+        self.assertNotEqual(reader.frame(), before)
 
 
 class Wifi(Simulated):

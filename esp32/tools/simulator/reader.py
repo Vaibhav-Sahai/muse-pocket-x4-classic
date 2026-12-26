@@ -178,6 +178,7 @@ class Reader:
                       "autoreply": "0", "link": "online"}
         self.name = "Muse"
         self._seed = seed
+        self._clock = 0 # the reader's own clock when this boot began, in microseconds
         self._boot_warnings = 0
         self._own_dir = None
         if state_dir is None:
@@ -207,7 +208,7 @@ class Reader:
         """Keep what rewind() needs."""
         self._ended = 0 # microseconds spent in earlier boots since this start
         self._first = {"boots": self.boots, "warnings": self.warnings, "held": set(self.held),
-                       "world": dict(self.world), "name": self.name}
+                       "world": dict(self.world), "name": self.name, "clock": self._clock}
         self._first_files = {path.name: path.read_bytes()
                              for path in Path(self.state_dir).iterdir()}
 
@@ -224,6 +225,7 @@ class Reader:
         for name, value in self.world.items():
             self._ask(f"{name} {value}")
         self._ask("name", self.name.encode())
+        self._ask(f"clock {self._clock}")
         for button in self.held:
             self._ask(f"pin {BUTTONS[button]} 1")
         self._ask(f"boot {held_pins}")
@@ -301,6 +303,7 @@ class Reader:
         self._process = None
         self.last_reset = reset
         self._ended += reset["time"]
+        self._clock += reset["time"] # it runs on through sleep and restarts
         self.warnings += reset["warnings"]
         self._boot_warnings = 0
         self.world["link"] = reset["link"]
@@ -368,8 +371,39 @@ class Reader:
         self.live = f"{speed} {int(skip_refreshes)}"
         self._command(f"live {self.live}")
 
+    def _clock_now(self):
+        """The reader's own clock, in microseconds. It stands still while CrossPoint runs."""
+        try:
+            state = self.state()
+        except Crash:
+            state = None
+        return self._clock + (state["time"] if state else 0)
+
+    def set_clock(self, seconds):
+        """Set the reader's own clock, as other firmware can. Nothing else sees time pass."""
+        with self._lock:
+            now = round(seconds * 1_000_000)
+            self._clock += now - self._clock_now()
+            self._command(f"clock {now}")
+
+    def skip(self, seconds):
+        """The reader's own clock moves on by that much at once, as in a long sleep."""
+        with self._lock:
+            self.set_clock(self._clock_now() / 1_000_000 + seconds)
+
+    def cut_power(self):
+        """The battery was empty for a moment: a cold start, and the clock is at zero again."""
+        with self._lock:
+            state = self.state()
+            self._ended += state["time"] if state else 0
+            self._stop()
+            self.warnings, self._boot_warnings = self.all_warnings(), 0
+            self._clock = 0
+            self._start(0)
+
     def restart(self, program=None):
         with self._lock:
+            self._clock = self._clock_now()
             self._stop()
             self.warnings, self._boot_warnings = self.all_warnings(), 0
             self.program = program or self.program
@@ -386,7 +420,7 @@ class Reader:
                 Path(self.state_dir, name).write_bytes(data)
             self.boots, self.warnings = self._first["boots"], self._first["warnings"]
             self.held, self.world = set(self._first["held"]), dict(self._first["world"])
-            self.name = self._first["name"]
+            self.name, self._clock = self._first["name"], self._first["clock"]
             self.program, self.live, self._ended, self._boot_warnings = program, None, 0, 0
             self._start(0)
 

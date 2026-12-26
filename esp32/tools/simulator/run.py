@@ -69,7 +69,7 @@ def save_screens(panel, folder, ghosting):
         save("apps")
         reader.press("back")
         for row, name in enumerate(("status", "quotes", "weather", "brief", "history",
-                                    "pomodoro", "info", "settings")):
+                                    "pomodoro", "plushie", "info", "settings")):
             open_app(row)
             save(f"app-{name}")
             if name == "weather":
@@ -80,6 +80,16 @@ def save_screens(panel, folder, ghosting):
                 save("pomodoro-running")
                 reader.press("confirm")
                 save("pomodoro-paused")
+            if name == "plushie":
+                until_redrawn(reader.press, "confirm", 0.15, 0)
+                save("plushie-pat")
+                reader.run(8) # until it has calmed down
+                save("plushie-hungry")
+                until_redrawn(reader.skip, 3 * 86400)
+                reader.run(2)
+                save("plushie-lonely")
+                reader.press("bottom_right")
+                save("plushie-napping")
             for _ in range(3): # back to the main screen, from wherever this app left us
                 if reader.state()["screen"] == "main":
                     break
@@ -267,6 +277,8 @@ class Live:
             reader.picture(body)
         elif action == "phone":
             reader.phone()
+        elif action == "days" and value in ("1", "3"):
+            reader.skip(int(value) * 86400)
         elif action == "network" and 0 < len(body) <= 32:
             reader.network(body.decode(errors="replace"))
         else:

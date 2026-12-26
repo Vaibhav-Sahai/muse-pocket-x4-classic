@@ -13,7 +13,7 @@ into a small companion that shows your Muse's character and what it is doing rig
 - **See what your Muse is up to** without picking up your phone. It draws itself and writes its own status.
 - **Ask it from the reader** for a status, the weather or a brief of your day.
 - **Take it out with you.** Save your home Wi-Fi and your phone's hotspot, and it switches when one drops.
-- **Use it offline too:** reading quotes and a Pomodoro timer.
+- **Use it offline too:** reading quotes, a Pomodoro timer and a plushie to look after.
 - **Keep your reader.** CrossPoint stays installed; hold Back for 3 seconds to return to it.
 - **Hack on it without a reader.** The simulator runs the real screen code in your browser.
 
@@ -150,8 +150,8 @@ sleep are newer, and have only been tested in the simulator and automated tests 
 The reader comes with one of three display panels (SSD1677, UC8179 or UC8279). All three
 have drivers here, but we do not know which one that reader had, so none is confirmed.
 Images are black and white, and captions are plain ASCII. Updates over the air are turned
-off, because they would overwrite CrossPoint. The charging bolt has only been tried in the
-simulator.
+off, because they would overwrite CrossPoint. The charging bolt and the Plushie app have
+only been tried in the simulator.
 
 ## Legal
 
