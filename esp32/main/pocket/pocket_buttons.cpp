@@ -1,4 +1,4 @@
-// Reads the buttons and the battery gauge, and decides what each press does.
+// Reads the buttons, the battery gauge and the charger, and decides what each press does.
 #include "pocket_ui.h"
 #include "pocket.h"
 #include <cstring>
@@ -366,7 +366,7 @@ extern "C" bool pocket_uses_side_left(void) {
 
 void input_task(void *) {
     bool was_power = false, fired = false;
-    int64_t power_down = 0, last_battery = 0;
+    int64_t power_down = 0, last_battery = 0, charging_agreed = 0;
     for (;;) {
         int64_t now = esp_timer_get_time();
         // Power is the same on every screen: tap for a clean picture and the battery, hold to
@@ -439,6 +439,13 @@ void input_task(void *) {
                 update([&] { battery = soc; });
             }
             last_battery = now;
+        }
+        // Wait for the charger's line to settle: every change redraws the screen.
+        bool charging_now = digitalRead(PIN_CHARGING) == HIGH;
+        if (charging_now == charging) { // only this task changes it
+            charging_agreed = now;
+        } else if (now - charging_agreed >= CHARGING_SETTLE_US) {
+            update([&] { charging = charging_now; });
         }
         if (idle_too_long(button_down, now)) {
             sleep_now();

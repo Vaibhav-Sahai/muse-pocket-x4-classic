@@ -43,7 +43,10 @@ constexpr int BUTTON_BOTTOM_RIGHT = 2;
 constexpr int BUTTON_CONFIRM = 8;
 constexpr int BUTTON_BACK = 9;
 
-constexpr int PIN_SD_POWER = 6; // active low: HIGH switches the SD card off
+constexpr int PIN_SD_POWER = 6;  // active low: HIGH switches the SD card off
+// The charger's status line: HIGH while it charges, LOW when full or unplugged. FreeInk
+// found it on the X4 Pro and lists the same pin for the Classic.
+constexpr int PIN_CHARGING = 21;
 
 // Battery gauge on the shared I2C bus.
 constexpr int GAUGE_I2C_ADDRESS = 0x63;
@@ -60,6 +63,7 @@ constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a message stays
 constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
 constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
 constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
+constexpr int64_t CHARGING_SETTLE_US = SECOND_US;    // the charger's line must hold this long
 constexpr int64_t IDLE_SLEEP_US = 5 * MINUTE_US;     // unused for this long: sleep
 constexpr int64_t FRAME_TIMEOUT_US = 20 * SECOND_US; // longest wait for a requested redraw
 
@@ -107,6 +111,7 @@ extern bool recovery;
 extern bool force_full; // redraw everything now, with a full refresh
 extern bool new_words;  // the title or status changed: a fast refresh would leave the old one showing
 extern int selected_row, cadence, battery;
+extern bool charging;
 constexpr int cadences[] = {2, 5, 15, 30}; // the choices for `cadence`, in seconds
 constexpr int CADENCES = 4;
 extern int64_t last_status_us, last_draw_us;
@@ -152,6 +157,7 @@ void draw_icon(pocket_icon_t icon, int x, int y, int scale);
 void draw_controls(const controls_t &controls);
 void draw_notice(const char *message);
 void draw_edge_arrow(bool right_edge, int y);
+void draw_battery();
 void draw_app_art(pocket_art_id_t art, int x, int y, int size);
 void draw_wave_overlay();
 

@@ -9,7 +9,7 @@ esp32/tools/simulator/run.py
 ```
 
 This opens a page with the reader on it. Press its buttons with the mouse or keyboard,
-send captions and a character, change the battery, or drop the connection.
+send captions and a character, change the battery, start charging, or drop the connection.
 **Save a source file and the page shows the new code within about a second, on the screen
 you were on.** It rebuilds, then repeats everything you did since the last restart. If your
 change makes those presses lead somewhere else, press **Restart** to start afresh. Compiler
@@ -48,7 +48,7 @@ put `--panel uc8179` or `--panel uc8279` straight after `run.py`.
 | Everything in `esp32/main/pocket` except the token slot, the font, the Side Left button, the default character | The real code, unchanged |
 | Panel drivers | The real code, unchanged. The simulated panel receives their commands |
 | Panel | Keeps ink between refreshes, ghosts, flashes, and keeps its picture without power |
-| Buttons, battery gauge, saved settings, sleep, wake, restart | Simulated at the pin or ESP-IDF call |
+| Buttons, battery gauge, charger, saved settings, sleep, wake, restart | Simulated at the pin or ESP-IDF call |
 | CrossPoint | Only whether it is there. Returning to it stops the simulator |
 | Wi-Fi, its phone page, Bluetooth, pairing, Muse | Stand-ins. They set the states the screen code sees, with guessed delays |
 | Rest of `esp32/main` | Not run |
@@ -105,7 +105,7 @@ with Reader() as reader:
 | `compare.py` | The page made by `compare` |
 | `reader.py` | Builds the program, and is the reader you press from Python |
 | `panel.cpp`, `.h` | The three panel controllers and the ink. **Timing and ghosting numbers are here** |
-| `devices.cpp` | Pins, buttons, battery gauge, saved settings, sleep, restart |
+| `devices.cpp` | Pins, buttons, battery gauge, charger, saved settings, sleep, restart |
 | `kernel.cpp` | FreeRTOS tasks and simulated time |
 | `recovery.c` | Runs the real recovery check against a pretend CrossPoint |
 | `main.cpp` | Stands in for the SDK, and takes commands from `reader.py` |

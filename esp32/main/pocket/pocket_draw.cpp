@@ -2,6 +2,7 @@
 #include "pocket_ui.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 extern "C" {
 #include "pixel_font.h"
@@ -150,6 +151,29 @@ void draw_edge_arrow(bool right_edge, int y) {
     for (int i = 0; i < length; ++i) {
         int half = i < head ? i : 5;
         rect(tip + inward * i, y - half, 1, 2 * half + 1, 0);
+    }
+}
+
+// The top right corner: a bolt while charging, the percentage, and a battery filled to match.
+// Without a reading the battery is empty and the percentage is "--%".
+void draw_battery() {
+    constexpr int right = W - 24, y = 18, w = 40, h = 20, border = 2, gap = 2, tip = 3;
+    constexpr int left = right - tip - w, inset = border + gap, room = w - 2 * inset;
+    rect(left, y, w, h, 0);
+    rect(left + border, y + border, w - 2 * border, h - 2 * border, 255);
+    rect(left + w, y + 6, tip, h - 12, 0);
+    if (battery > 0) {
+        rect(left + inset, y + inset, std::max(2, room * battery / 100), h - 2 * inset, 0);
+    }
+    char percent[16] = "--%";
+    if (battery >= 0) {
+        snprintf(percent, sizeof(percent), "%d%%", battery);
+    }
+    int x = left - 8 - (int)strlen(percent) * 12;
+    text(percent, x, 20, 2);
+    // The Sleeping screen stays up after the cable is pulled, so it never shows the bolt.
+    if (charging && !sleeping) {
+        draw_icon(POCKET_ICON_BOLT, x - 32, y + h / 2 - POCKET_ICON_SIZE, 2);
     }
 }
 

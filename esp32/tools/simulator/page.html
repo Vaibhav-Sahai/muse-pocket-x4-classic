@@ -102,6 +102,7 @@
       <button id="add-network" title="Only while Settings > Wi-Fi > Add a network waits for the phone">Phone sends it</button></label>
     <label class="row"><span>Battery</span><input id="battery" type="range" min="-1" max="100">
       <output id="battery-text" style="width:52px"></output></label>
+    <label class="row"><span>Charger</span><input id="charging" type="checkbox"> charging</label>
     <label class="row"><span>CrossPoint</span><input id="verified" type="checkbox"> verified in the other slot</label>
   </fieldset>
 
@@ -162,6 +163,7 @@ $("link").onchange = () => post("link/" + $("link").value);
 $("battery").onchange = () => post("battery/" + $("battery").value);
 $("battery").oninput = showBattery;
 $("speed").onchange = () => post("speed/" + $("speed").value);
+$("charging").onchange = () => post("charging/" + Number($("charging").checked));
 $("verified").onchange = () => post("verified/" + Number($("verified").checked));
 $("autoreply").onchange = () => post("autoreply/" + Number($("autoreply").checked));
 $("nopicture").onclick = () => { $("picture").value = ""; post("picture"); };
@@ -241,7 +243,7 @@ async function follow() {
     if ($("problem-text").textContent !== now.problem) $("problem-text").textContent = now.problem;
     for (const name of ["link", "battery", "speed"])
       if (document.activeElement !== $(name)) $(name).value = now.world[name];
-    for (const name of ["verified", "autoreply"]) $(name).checked = now.world[name] === "1";
+    for (const name of ["charging", "verified", "autoreply"]) $(name).checked = now.world[name] === "1";
     showBattery();
     document.title = "Muse Pocket simulator";
   } catch {

@@ -112,7 +112,7 @@ Names shared between these files are declared in `pocket_ui.h`, inside `namespac
 
 | Job | File | Functions |
 | --- | --- | --- |
-| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_app_art`, `draw_wave_overlay`, `default_character` |
+| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_battery`, `draw_app_art`, `draw_wave_overlay`, `default_character` |
 | The screens | `pocket_screens.cpp` | `compose` draws every screen; `connection` picks the connection text |
 | Render task | `pocket_render.cpp` | `render_task`, `encode`, `notify`, `request_frame`, `await_frame`, `sleep_now` |
 | Actions | `pocket_actions.cpp` | `open_settings`, `open_apps`, `open_quotes`, `open_history`, `show_quote`, `show_caption`, `ask_muse`, `ask_again`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `go_back`, `leave_muse`, `activate_settings_row` |
@@ -230,7 +230,7 @@ The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the messa
 | Who | What it does on screen |
 | --- | --- |
 | `render_task` | Draws. After startup, only this task talks to the panel |
-| `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast, battery and sleep timers |
+| `input_task` | Every 30 ms: reads buttons, runs the Pomodoro, wave, toast, battery and sleep timers, and watches the charger |
 | Main task (`app_run`) and the phone setup tasks | Set connection state. The main task also updates the Wi-Fi screen after joining a network by itself |
 | Wi-Fi request task (`wifi_request_task`), one at a time | Shows the Wi-Fi screen's list and progress, and sets connection state |
 | Muse connection task (`noise_ctrl_task`) | Sets connection state, name and caption |

@@ -24,6 +24,7 @@ std::unique_ptr<Panel> panel;
 
 namespace {
 constexpr int GAUGE_ADDRESS = 0x63;
+constexpr int CHARGER_PIN = 21; // high while charging
 
 struct Pin {
     gpio_mode_t mode = GPIO_MODE_DISABLE;
@@ -197,6 +198,9 @@ int gpio_get_level(gpio_num_t number) {
     }
     if (number == epd().mosi) {
         return data_line < 0 ? 1 : data_line;
+    }
+    if (number == CHARGER_PIN) {
+        return sim::world.charging;
     }
     if (!pin.pull_up) {
         ++sim::warnings;
