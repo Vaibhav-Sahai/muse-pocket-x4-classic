@@ -37,7 +37,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | File | Lines | Job |
 | --- | --- | --- |
 | `main.c` | 27 | Entry point: recovery check, then the app |
-| `app.c`, `.h` | 2193 | Start order, setup flow, saved Wi-Fi, running the commands Muse calls (`on_ws_command`), boot confirmation |
+| `app.c`, `.h` | 2493 | Start order, setup flow, saved Wi-Fi, running the commands Muse calls (`on_ws_command`), boot confirmation |
 | `stack_monitor.c`, `.h` | 80 | Logs how much stack each task has left |
 
 ### Setup and pairing over Bluetooth
@@ -75,18 +75,18 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 218 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 381 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 452 | Reads the buttons and decides what each press does on the screen |
+| `pocket_ui.h` | 224 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 384 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 459 | Reads the buttons and decides what each press does on the screen |
 | `pocket_actions.cpp` | 322 | What the presses do: toasts, quotes, captions, opening apps |
 | `pocket_screens.cpp` | 271 | What each screen shows |
-| `pocket_draw.cpp` | 201 | Drawing helpers: text, rectangles, art, icons, the button bar |
+| `pocket_draw.cpp` | 232 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
 | `pocket_render.cpp` | 136 | Sends each frame to the panel; goes to sleep |
 | `button.c`, `.h` | 135 | Side Left once more, for pairing and setup: tap, double tap, 5-second hold |
 | `led_status.h` | 60 | SDK display API, implemented in `pocket_status.cpp` |
-| `pocket.h` | 43 | Functions Pocket files and SDK files call on each other |
+| `pocket.h` | 81 | Functions Pocket files and SDK files call on each other |
 | `pocket_apps.h` | 43 | Mini-app list and menu movement |
-| `pocket_icons.h` | 446 | The icons, drawn as text |
+| `pocket_icons.h` | 482 | The icons, drawn as text |
 | `pocket_app_graphics.h` | 63 | Which art each app uses; when a caption triggers the wave |
 | `pocket_app_art.h` | 10862 | Generated art. Do not edit; change `gen_app_art.py` |
 | `pocket_quotes.h` | 54 | The quotes and the picker |
@@ -199,6 +199,7 @@ Image, `display.draw_url`:
 | The Wi-Fi screen | `pocket_screens.cpp: compose_wifi` and `compose_setup_wifi`. What it does: `app.c: wifi_request_task` |
 | The phone page for a new network | `wifi_setup.c: send_form` |
 | How often it looks for Wi-Fi after a drop | `wifi_watch.h`. What it does then: `app.c: look_for_wifi` |
+| The battery and the charging bolt | Drawing: `pocket_draw.cpp: draw_battery`. Reading the charger: `pocket_buttons.cpp: input_task`, with `PIN_CHARGING` and `CHARGING_SETTLE_US` in `pocket_ui.h` |
 | When it goes to sleep by itself | `IDLE_SLEEP_US` in `pocket_ui.h`. What keeps it awake: `pocket_buttons.cpp: idle_too_long` |
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |

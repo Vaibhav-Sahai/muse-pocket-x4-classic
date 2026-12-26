@@ -48,8 +48,8 @@ esp32/tools/simulator/run.py
 
 ![The simulator: a reader with working buttons, beside controls for captions, connection and battery](docs/images/simulator.png)
 
-Press the buttons, send a caption, drain the battery or drop the connection. Save a source
-file and the page shows your change about a second later.
+Press the buttons, send a caption, drain the battery, start charging or drop the
+connection. Save a source file and the page shows your change about a second later.
 
 The screens, buttons and display drivers are the real firmware code. Wi-Fi, Bluetooth and
 Muse are stand-ins, and refresh times are estimates.
@@ -126,7 +126,8 @@ the [local checks](CONTRIBUTING.md#local-checks) before you open a pull request.
 ## What has been tested
 
 One physical X4 Classic, installed through CrossPoint 2.0.0 x4c: starting, pairing, the
-character and captions, and the battery level.
+character and captions, and the battery level. The charging bolt has only been tried in the
+simulator.
 
 The reader comes with one of three display panels (SSD1677, UC8179 or UC8279). All three
 have drivers here, but we do not know which one that reader had, so none is confirmed.
