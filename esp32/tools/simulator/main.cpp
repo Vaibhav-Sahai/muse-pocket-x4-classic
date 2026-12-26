@@ -325,6 +325,7 @@ std::string state_json() {
         << ", \"toast\": " << quoted(esp_timer_get_time() < toast_until_us ? toast : "")
         << ", \"connection\": " << quoted(connection(state))
         << ", \"link\": " << quoted(link_names[link_state]) << ", \"battery\": " << battery
+        << ", \"charging\": " << flag(charging)
         << ", \"crosspoint_ready\": " << flag(recovery) << ", \"cadence\": " << cadence
         << ", \"left_handed\": " << flag(left_handed)
         << ", \"auto_sleep\": " << flag(auto_sleep) << ", \"asks\": " << asks
@@ -370,6 +371,8 @@ bool run_command(const std::string &line, const std::string &data) {
     words >> command;
     if (command == "battery") {
         words >> sim::world.battery;
+    } else if (command == "charging") {
+        words >> sim::world.charging;
     } else if (command == "verified") {
         words >> sim::world.crosspoint_verified;
     } else if (command == "autoreply") {

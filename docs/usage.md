@@ -18,6 +18,10 @@ button means it does nothing there.**
 | **Long press of Side Right** | **Confirm, on every screen.** Where Confirm does nothing, so does this |
 | Power | Tap: clean refresh, plus battery and connection. Hold 3 seconds: sleep. A tap wakes a sleeping reader |
 
+The top right corner of every screen shows the battery and its percentage, and a lightning bolt
+while it charges. The bolt goes away when the battery is full, even if the cable is still in,
+and is never on the Sleeping screen.
+
 A long press is about half a second. If Confirm has a 3-second hold on that screen, as on
 Return to CrossPoint, keep holding Side Right for the same. On the main screen a long press
 opens Apps, so asking Muse for its character needs Confirm itself. During a 3-second hold a
@@ -146,7 +150,7 @@ press **Confirm** to open one. To add your own, see
 | Brief | Asks your Muse to push a short brief (calendar highlights, urgent items, one suggestion) |
 | History | Shows the last 5 captions Muse sent |
 | Pomodoro | Focus timer, 25 minutes unless changed (5 to 60), then a 5-minute break; minute-resolution e-ink updates, runs in the background, says when it is done |
-| Info | Battery %, connection state, Muse name, caption freshness, recovery state |
+| Info | Battery % and whether it is charging, connection state, Muse name, caption freshness, recovery state |
 | Settings | The settings menu above |
 
 Status/Weather/Brief requests are rate-limited (one per 15 seconds) and

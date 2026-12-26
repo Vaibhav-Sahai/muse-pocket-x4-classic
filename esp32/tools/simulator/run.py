@@ -57,6 +57,11 @@ def save_screens(panel, folder, ghosting):
         until_redrawn(reader.press, "power", 0.15, 0)
         save("info-toast")
         reader.run(5)
+        reader.set("charging", 1)
+        reader.run(5)
+        save("charging")
+        reader.set("charging", 0)
+        reader.run(5)
         reader.press("bottom_right")
         save("quote")
         reader.press("back")
@@ -248,7 +253,7 @@ class Live:
         reader = self.reader
         if action in ("hold", "release") and value in BUTTONS:
             getattr(reader, action)(value)
-        elif action in ("battery", "verified", "autoreply", "link"):
+        elif action in ("battery", "charging", "verified", "autoreply", "link"):
             allowed = ("online", "offline", "unpaired") if action == "link" else map(
                 str, range(-1, 101))
             if value not in allowed:

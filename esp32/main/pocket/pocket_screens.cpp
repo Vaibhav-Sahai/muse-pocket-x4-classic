@@ -119,10 +119,8 @@ void compose_wifi() {
 
 void compose() {
     memset(canvas, 255, W * H);
-    char bat[20];
-    snprintf(bat, sizeof(bat), battery >= 0 ? "%d%%" : "--%%", battery);
     text("MUSE POCKET", 24, 20, 2);
-    text(bat, 390, 20, 2);
+    draw_battery();
     if (sleeping) {
         centred("Sleeping", 62, 4);
         default_character();
@@ -151,9 +149,11 @@ void compose() {
         centred("Info", 52, 4);
         draw_app_art(POCKET_ART_INFO, (W - 190) / 2, 92, 190);
         char line[64];
-        snprintf(line, sizeof(line), "Battery: %s", battery >= 0 ? "" : "--%");
+        const char *power = charging ? ", charging" : "";
         if (battery >= 0) {
-            snprintf(line, sizeof(line), "Battery: %d%%", battery);
+            snprintf(line, sizeof(line), "Battery: %d%%%s", battery, power);
+        } else {
+            snprintf(line, sizeof(line), "Battery: --%%%s", power);
         }
         text(line, 48, 310, 2);
         snprintf(line, sizeof(line), "Connection: %s", connection(state));

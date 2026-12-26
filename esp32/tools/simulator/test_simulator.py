@@ -382,6 +382,67 @@ class Buttons(Simulated):
         self.assertIn("Battery --%", reader.state()["toast"])
 
 
+class Battery(Simulated):
+    LEFT, TOP, ROOM = 417, 22, 32 # inside the battery's outline
+
+    def bolt(self, reader, digits=2):
+        return icons_at(reader, [(361 - 12 * digits, 14)])[0]
+
+    def fill(self, reader):
+        """Black pixels along the middle of the battery."""
+        start = (self.TOP + 6) * 480 + self.LEFT
+        return reader.frame()[start:start + self.ROOM].count(0)
+
+    def test_the_battery_fills_with_the_charge(self):
+        for charge, width in ((-1, 0), (0, 0), (1, 2), (50, 16), (100, 32)):
+            with self.subTest(charge=charge):
+                reader = self.reader()
+                reader.set("battery", charge)
+                reader.restart()
+                reader.run(20)
+                self.assertEqual(self.fill(reader), width)
+                self.assert_clean(reader)
+
+    def test_the_bolt_shows_only_while_charging(self):
+        reader = self.ready()
+        self.assertIsNone(self.bolt(reader))
+        reader.set("charging", 1)
+        reader.run(5)
+        self.assertEqual(self.bolt(reader), "BOLT")
+        reader.set("charging", 0)
+        reader.run(5)
+        self.assertIsNone(self.bolt(reader))
+        self.assert_clean(reader)
+
+    def test_the_bolt_is_there_from_the_start_and_beside_100(self):
+        reader = self.reader()
+        reader.set("battery", 100)
+        reader.set("charging", 1)
+        reader.restart()
+        reader.run(20)
+        self.assertEqual(self.bolt(reader, digits=3), "BOLT")
+
+    def test_a_flickering_charger_does_not_redraw_the_screen(self):
+        reader = self.ready()
+        reader.run(10)
+        before = reader.state()
+        for i in range(20):
+            reader.set("charging", (i + 1) % 2)
+            reader.run(0.5)
+        after = reader.state()
+        for count in ("full_refreshes", "fast_refreshes"):
+            self.assertEqual(after[count], before[count])
+
+    def test_the_sleeping_screen_has_no_bolt(self):
+        reader = self.ready()
+        reader.set("charging", 1)
+        reader.run(5)
+        self.assertEqual(self.bolt(reader), "BOLT")
+        reader.press("power", seconds=3.5, wait=6)
+        self.assertTrue(reader.state()["asleep"])
+        self.assertIsNone(self.bolt(reader))
+
+
 BOTTOM = ("back", "confirm", "bottom_left", "bottom_right")
 SIDES = ("side_left", "side_right")
 

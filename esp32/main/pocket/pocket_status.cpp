@@ -27,6 +27,7 @@ bool custom_avatar = false, settings_open = false, left_handed = false, sleeping
 bool auto_sleep = true;
 bool recovery = false, force_full = true, new_words = false;
 int selected_row = 0, cadence = 5, battery = -1;
+bool charging = false;
 int64_t last_status_us = 0, last_draw_us = 0, last_used_us = 0;
 led_state_t state = LED_STATE_BOOT;
 char title[64] = "Muse Pocket", status[241] = "Pair with Muse to get started";
@@ -179,6 +180,8 @@ extern "C" bool led_status_init(void) {
     pinMode(BUTTON_BOTTOM_RIGHT, INPUT_PULLUP);
     pinMode(BUTTON_CONFIRM, INPUT_PULLUP);
     pinMode(BUTTON_BACK, INPUT_PULLUP);
+    pinMode(PIN_CHARGING, INPUT); // the charger drives it; a pull-up could fake charging
+    charging = digitalRead(PIN_CHARGING) == HIGH;
     if (xTaskCreate(render_task, "pocket_display", 6144, nullptr, 3, &renderer) != pdPASS) {
         return false;
     }

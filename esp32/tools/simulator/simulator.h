@@ -31,6 +31,7 @@ int64_t time_left(); // what remains of the current run_for()
 struct World {
     std::string state_dir;
     int battery = 80; // percent, or -1 for no gauge
+    bool charging = false;
     bool crosspoint_verified = true;
 };
 extern World world;
