@@ -3,6 +3,7 @@
 #include "pocket.h"
 #include "esp_random.h"
 #include <cstdio>
+#include <cstring>
 extern "C" {
 #include "pocket_quotes.h"
 }
@@ -263,6 +264,55 @@ void go_back() {
             wave_phase = 0;
             wave_phase_us = esp_timer_get_time();
         }
+    });
+}
+
+// Takes Muse's question off the screen, back to what was under it. If a caption arrived
+// meanwhile and that is the character, it waves now. Call it with the lock held.
+void close_question() {
+    question[0] = 0;
+    question_answerable = false;
+    force_full = true;
+    bool main_screen = !settings_open && current_view == VIEW_MAIN && active_app < 0;
+    if (main_screen && pending_wave && !sleeping) {
+        pending_wave = false;
+        wave_until_us = esp_timer_get_time() + WAVE_US;
+        wave_phase = 0;
+        wave_phase_us = esp_timer_get_time();
+    }
+}
+
+// Yes or no to Muse's question. It stays up if Muse cannot be told now.
+void answer_question(bool yes) {
+    char asked[sizeof(question)];
+    int number = locked([&] {
+        memcpy(asked, question, sizeof(asked));
+        return question_number;
+    });
+    if (!asked[0]) {
+        return;
+    }
+    int result = pocket_answer(yes, asked);
+    if (result != POCKET_ASK_QUEUED) {
+        show_toast(result == POCKET_ASK_NOT_CONNECTED ? "Not connected to Muse yet"
+                                                      : "Busy - try again in a moment");
+        return;
+    }
+    update([&] {
+        if (number == question_number) { // not if Muse has asked the next one already
+            close_question();
+        }
+        snprintf(toast, sizeof(toast), "Told Muse: %s", yes ? "yes" : "no");
+        toast_until_us = esp_timer_get_time() + TOAST_US;
+    });
+}
+
+// Back, on a question: Muse is told nothing.
+void dismiss_question() {
+    update([&] {
+        close_question();
+        snprintf(toast, sizeof(toast), "Not answered");
+        toast_until_us = esp_timer_get_time() + TOAST_US;
     });
 }
 

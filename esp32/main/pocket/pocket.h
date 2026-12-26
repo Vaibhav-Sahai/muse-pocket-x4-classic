@@ -37,6 +37,13 @@ enum {
 // Ask the paired Muse (over /chat/stream, like the setup request) to push a
 // caption. The request is queued; the connection loop sends it.
 int pocket_request_caption(int kind);
+
+// A yes or no question from Muse (its pocket.ask command). It takes over the screen until
+// Yes, No or Back is pressed; empty text takes it away. False if the reader is going to sleep.
+bool pocket_question(const char *text);
+// Tell the paired Muse, in its chat, which answer was pressed. Queued like
+// pocket_request_caption(), and it answers the same, but there is no shortest gap.
+int pocket_answer(bool yes, const char *question);
 const char *pocket_sdk_token(void);
 
 // Settings > Wi-Fi. The screen asks with pocket_wifi_request(); the app does it on a task of

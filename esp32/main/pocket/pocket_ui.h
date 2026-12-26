@@ -65,6 +65,7 @@ constexpr int64_t LONG_PRESS_US = 600000;            // the side button under th
 constexpr int64_t HOLD_US = 3 * SECOND_US;           // press this long for a "hold" action
 constexpr int64_t HINT_US = SECOND_US;               // and this long to be told about it
 constexpr int64_t TOAST_US = 4 * SECOND_US;          // how long a message stays up
+constexpr int64_t QUESTION_READ_US = SECOND_US;      // a question is up this long before a press answers
 constexpr int64_t WAVE_US = 2100000;                 // length of the wave animation
 constexpr int64_t WAVE_STEP_US = 350000;             // time between its frames
 constexpr int64_t BATTERY_POLL_US = MINUTE_US;       // how often the gauge is read
@@ -126,6 +127,11 @@ extern led_state_t state;
 extern char title[64], status[241], app_text[241];
 extern char toast[64];
 extern int64_t toast_until_us;
+extern char question[241];       // from Muse, over every screen until it is answered; "" for none
+extern bool question_answerable; // it has been on the screen for QUESTION_READ_US
+extern int question_number;      // counts the questions, to tell them apart
+extern int question_drawn;       // the number of the last one that reached the screen
+extern int64_t question_drawn_us;
 extern pocket_caption_history_t caption_history;
 extern int history_age;
 extern int64_t caption_updated_us;
@@ -166,6 +172,7 @@ void draw_edge_arrow(bool right_edge, int y);
 void draw_battery();
 void draw_app_art(pocket_art_id_t art, int x, int y, int size);
 void draw_wave_overlay();
+void draw_question_mark();
 
 // pocket_screens.cpp
 const char *connection(led_state_t s);
@@ -191,6 +198,9 @@ void open_apps();
 void show_info_toast();
 void show_app(pocket_app_id_t id);
 void go_back();
+void close_question();
+void answer_question(bool yes);
+void dismiss_question();
 void leave_muse();
 void launch_app(pocket_app_id_t id);
 

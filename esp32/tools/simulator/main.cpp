@@ -101,6 +101,8 @@ bool phone_connected = false, confirm_wanted = false, session_up = false;
 bool auto_reply = false;
 std::string agent_name = "Muse";
 int last_ask = 0, asks = 0, setups_opened = 0;
+int answers = 0;
+std::string last_answer; // "yes: " or "no: ", then the question
 TaskHandle_t reply_task;
 SemaphoreHandle_t sdk_wake;
 std::deque<std::function<void()>> sdk_work;
@@ -292,6 +294,9 @@ void main_task(void *) {
 
 const char *screen_name() {
     using namespace pocket_ui;
+    if (question[0]) {
+        return "question";
+    }
     if (settings_open) {
         return !wifi_open ? "settings" : wifi.password[0] ? "wifi setup" : "wifi";
     }
@@ -330,6 +335,8 @@ std::string state_json() {
         << ", \"left_handed\": " << flag(left_handed)
         << ", \"auto_sleep\": " << flag(auto_sleep) << ", \"asks\": " << asks
         << ", \"setups_opened\": " << setups_opened
+        << ", \"question\": " << quoted(question) << ", \"answers\": " << answers
+        << ", \"last_answer\": " << quoted(last_answer)
         << ", \"last_ask\": " << last_ask << ", \"boot_confirmed\": "
         << flag(pocket_local_boot_ready()) << ", \"warnings\": " << sim::warnings << "}";
     return out.str();
@@ -409,6 +416,12 @@ bool run_command(const std::string &line, const std::string &data) {
         }
     } else if (command == "caption") {
         on_sdk_task([=] { pocket_set_status(data.c_str()); });
+    } else if (command == "ask") { // Muse's pocket.ask, which needs the connection
+        on_sdk_task([=] {
+            if (session_up) {
+                pocket_question(data.c_str());
+            }
+        });
     } else if (command == "picture") {
         on_sdk_task([=] { data.empty() ? led_status_show_animation() : show_picture(data); });
     } else if (command == "pin") {
@@ -538,6 +551,15 @@ int pocket_request_caption(int kind) {
     if (auto_reply) {
         xTaskNotifyGive(reply_task);
     }
+    return POCKET_ASK_QUEUED;
+}
+
+int pocket_answer(bool yes, const char *question) {
+    if (!session_up) {
+        return POCKET_ASK_NOT_CONNECTED;
+    }
+    ++answers;
+    last_answer = std::string(yes ? "yes: " : "no: ") + question;
     return POCKET_ASK_QUEUED;
 }
 }

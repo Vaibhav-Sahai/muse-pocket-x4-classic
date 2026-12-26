@@ -60,7 +60,7 @@ void render_task(void *) {
         int64_t now = esp_timer_get_time();
         bool immediate =
             settings_open || sleeping || force_full || requested_frame > finished_frame;
-        immediate = immediate || current_view != VIEW_MAIN || active_app >= 0 ||
+        immediate = immediate || current_view != VIEW_MAIN || active_app >= 0 || question[0] ||
                     now < wave_until_us || // wave frames bypass caption cadence
                     toast[0];              // and so does the answer to a press
         if (!immediate && last_status_us > last_draw_us &&
@@ -76,6 +76,7 @@ void render_task(void *) {
         // New words may not be on this screen; do not flash it for nothing.
         bool full = force_full || refreshes >= 10 || (new_words && changed);
         bool go_to_sleep = sleeping;
+        int asked = question[0] && !sleeping ? question_number : 0; // the question in this frame
         uint32_t ticket = requested_frame;
         force_full = new_words = false;
         xSemaphoreGive(lock_);
@@ -88,6 +89,10 @@ void render_task(void *) {
                     refreshes = full ? 0 : refreshes + 1;
                     last_draw_us = now;
                     go_to_sleep = go_to_sleep && sleeping; // sleep_now() may have given up
+                    if (asked && asked != question_drawn) {
+                        question_drawn = asked;
+                        question_drawn_us = esp_timer_get_time();
+                    }
                 });
             }
         }

@@ -32,6 +32,7 @@ typedef enum {
     POCKET_ICON_MOON, // sleep
     POCKET_ICON_WIFI, // Wi-Fi, and the network in use
     POCKET_ICON_BOLT, // charging
+    POCKET_ICON_CROSS, // no, to a question from Muse
     POCKET_ICON_COUNT,
 } pocket_icon_t;
 
@@ -477,6 +478,23 @@ static const char pocket_icons[POCKET_ICON_COUNT - 1][POCKET_ICON_SIZE][POCKET_I
         "......###.....",
         "......##......",
         ".....##.......",
+        "..............",
+    },
+    {
+        // CROSS
+        "..............",
+        "..##......##..",
+        "..###....###..",
+        "...###..###...",
+        "....######....",
+        ".....####.....",
+        ".....####.....",
+        "....######....",
+        "...###..###...",
+        "..###....###..",
+        "..##......##..",
+        "..............",
+        "..............",
         "..............",
     },
 };

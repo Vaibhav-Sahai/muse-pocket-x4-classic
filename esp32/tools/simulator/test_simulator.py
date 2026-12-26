@@ -516,6 +516,7 @@ class ButtonBar(Simulated):
         "wifi, another": (("back", 2, "confirm", 1), ("BACK", "CHECK", None, None)),
         "wifi, add": (("back", 2, "confirm", 2), ("BACK", "PLUS", None, None)),
         "wifi setup": (("back", 2, "confirm", 2, "confirm"), ("BACK", None, None, None)),
+        "question": (("ask",), ("BACK", None, "CROSS", "CHECK")),
     }
     MENUS = {"apps": len(APPS), "settings, refresh": 6, "settings, hand": 6, "settings, wifi": 6,
              "settings, sleep": 6, "settings, auto sleep": 6, "settings, return": 6,
@@ -533,6 +534,8 @@ class ButtonBar(Simulated):
         for step in steps:
             if isinstance(step, int):
                 move_to(reader, step)
+            elif step == "ask":
+                reader.ask("Shall I?")
             else:
                 reader.press(step, wait=2)
         reader.run(16) # no toast, and Muse may be asked again
@@ -629,6 +632,181 @@ class ButtonBar(Simulated):
         reader.run(5)
         self.assertFalse(reader.state()["asleep"])
         self.assertEqual(reader.state()["screen"], "settings")
+
+
+class Asking(Simulated):
+    """Muse's pocket.ask: a question over every screen, answered with one press."""
+    QUESTION = "Send the draft to Ana?"
+    READ = 8 # seconds: a full refresh, a second to read it, and the icons for the answers
+
+    def asked(self, panel="ssd1677"):
+        reader = self.ready(panel)
+        reader.ask(self.QUESTION)
+        reader.run(self.READ)
+        self.assertEqual(reader.state()["screen"], "question")
+        return reader
+
+    def test_right_says_yes_and_left_says_no(self):
+        for button, answer in (("bottom_right", "yes"), ("bottom_left", "no")):
+            with self.subTest(answer=answer):
+                reader = self.asked()
+                self.assertEqual(button_bar(reader), ("BACK", None, "CROSS", "CHECK"))
+                self.assertEqual(side_icons(reader), (None, None))
+                reader.press(button, wait=1)
+                state = reader.state()
+                self.assertEqual(state["last_answer"], f"{answer}: {self.QUESTION}")
+                self.assertEqual((state["answers"], state["screen"], state["question"]),
+                                 (1, "main", ""))
+                self.assertEqual(state["toast"], f"Told Muse: {answer}")
+                self.assert_clean(reader)
+
+    def test_back_closes_it_and_tells_muse_nothing(self):
+        reader = self.asked()
+        reader.press("back", wait=1)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"], state["toast"]),
+                         (0, "main", "Not answered"))
+        reader.press("back") # and Back is Settings again
+        self.assertEqual(reader.state()["screen"], "settings")
+
+    def test_confirm_and_the_side_buttons_do_not_answer(self):
+        for left_handed in (False, True):
+            with self.subTest(left_handed=left_handed):
+                reader = self.ready()
+                if left_handed:
+                    for button in ("back", "side_right", "confirm", "side_left", "back"):
+                        reader.press(button, wait=2)
+                    self.assertTrue(reader.state()["left_handed"])
+                reader.ask(self.QUESTION)
+                reader.run(self.READ)
+                before = reader.frame()
+                for button, seconds in (("confirm", 0.15), ("side_right", 0.15), ("side_left", 0.15),
+                                        ("side_right", 0.8), ("side_left", 0.8), ("confirm", 3.5)):
+                    reader.press(button, seconds=seconds, wait=2)
+                state = reader.state()
+                self.assertEqual((state["answers"], state["screen"], state["toast"]),
+                                 (0, "question", ""))
+                self.assertEqual(reader.frame(), before)
+
+    def test_a_press_from_before_it_could_be_read_does_not_answer(self):
+        reader = self.ready()
+        reader.hold("bottom_right") # for a quote
+        reader.run(0.1)
+        reader.ask(self.QUESTION)
+        reader.run(self.READ)
+        self.assertEqual(button_bar(reader), ("BACK", None, "CROSS", "CHECK"))
+        reader.release("bottom_right")
+        reader.run(3)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"]), (0, "question"))
+        reader.press("back", wait=1)
+        self.assertEqual(reader.state()["screen"], "main") # and no quote either
+
+        reader.ask(self.QUESTION)
+        self.assertEqual(reader.state()["screen"], "question")
+        reader.press("bottom_right", seconds=0.1, wait=0) # before it is on the screen
+        reader.run(self.READ)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"]), (0, "question"))
+        reader.press("bottom_right", wait=1) # now it has been read
+        self.assertEqual(reader.state()["answers"], 1)
+
+    def test_no_icons_until_it_can_be_answered(self):
+        reader = self.ready()
+        before = reader.frame()
+        reader.ask(self.QUESTION)
+        for _ in range(200):
+            reader.run(0.05)
+            if reader.frame() != before: # the question is on the screen
+                break
+        self.assertEqual(button_bar(reader), (None, None, None, None))
+        reader.run(4)
+        self.assertEqual(button_bar(reader), ("BACK", None, "CROSS", "CHECK"))
+
+    def test_it_takes_over_any_screen_and_gives_it_back(self):
+        reader = self.ready()
+        reader.press("back")
+        move_to(reader, 3) # Settings, on Sleep
+        reader.ask(self.QUESTION)
+        reader.run(self.READ)
+        self.assertEqual(reader.state()["screen"], "question")
+        reader.press("confirm") # which would have put it to sleep
+        reader.press("side_right") # and this would have moved to the next row
+        self.assertFalse(reader.state()["asleep"])
+        reader.press("bottom_left", wait=6)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"], state["row"]), (1, "settings", 3))
+        self.assertEqual(button_bar(reader), ("BACK", "MOON", None, None))
+        self.assert_clean(reader)
+
+    def test_it_waits_while_muse_cannot_be_told(self):
+        reader = self.asked()
+        reader.set("link", "offline")
+        reader.run(3)
+        reader.press("bottom_right", wait=1)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"], state["toast"]),
+                         (0, "question", "Not connected to Muse yet"))
+        reader.set("link", "online")
+        reader.run(20)
+        reader.press("bottom_right", wait=1)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"]), (1, "main"))
+
+    def test_a_new_question_replaces_it_and_an_empty_one_takes_it_back(self):
+        reader = self.asked()
+        reader.ask("And the invoice too?")
+        reader.run(self.READ)
+        reader.press("bottom_right", wait=6)
+        self.assertEqual(reader.state()["last_answer"], "yes: And the invoice too?")
+        self.assertEqual(reader.state()["screen"], "main")
+        reader.ask("Never mind this one")
+        reader.run(self.READ)
+        reader.ask("")
+        reader.run(5)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"], state["toast"]), (1, "main", ""))
+        reader.ask("") # nothing to take back
+        reader.run(5)
+        self.assertEqual(reader.state()["screen"], "main")
+        self.assert_clean(reader)
+
+    def test_a_long_question_shows_four_lines_and_comes_back_whole(self):
+        reader = self.ready()
+        long = " ".join(["Shall I send the long draft to Ana now?"] * 6)[:240]
+        reader.ask(long)
+        reader.run(self.READ)
+        reader.press("bottom_left", wait=1)
+        self.assertEqual(reader.state()["last_answer"], "no: " + long)
+        self.assert_clean(reader)
+
+    def test_sleep_drops_it(self):
+        reader = self.asked()
+        reader.run(290 - self.READ) # it counts as use, so 5 minutes from when it came
+        self.assertFalse(reader.state()["asleep"])
+        reader.run(20)
+        self.assertTrue(reader.state()["asleep"])
+        reader.press("power", wait=20)
+        state = reader.state()
+        self.assertEqual((state["answers"], state["screen"], state["question"]), (0, "main", ""))
+        self.assert_clean(reader)
+
+    def test_a_caption_that_came_meanwhile_waves_afterwards(self):
+        # Not on the SSD1677: there the redraw before the wave outlasts the wave.
+        for caption in (None, "Hello there."):
+            with self.subTest(caption=caption):
+                reader = self.asked("uc8179")
+                if caption:
+                    reader.caption(caption)
+                    reader.run(8)
+                    self.assertEqual(reader.state()["screen"], "question")
+                before = reader.state()
+                reader.ask("")
+                reader.run(12)
+                after = reader.state()
+                self.assertEqual(after["screen"], "main")
+                waved = after["fast_refreshes"] > before["fast_refreshes"]
+                self.assertEqual(waved, bool(caption))
 
 
 class Apps(Simulated):

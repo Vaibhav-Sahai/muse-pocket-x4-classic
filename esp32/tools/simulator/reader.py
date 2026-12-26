@@ -352,6 +352,10 @@ class Reader:
     def caption(self, text):
         self._command("caption", text.encode())
 
+    def ask(self, text):
+        """Muse asks a yes or no question. Empty takes it back."""
+        self._command("ask", text.encode())
+
     def picture(self, rgb565):
         """480 x 480 RGB565, high byte first. Empty brings the usual character back."""
         self._command("picture", rgb565)

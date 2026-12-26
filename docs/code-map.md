@@ -37,7 +37,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | File | Lines | Job |
 | --- | --- | --- |
 | `main.c` | 27 | Entry point: recovery check, then the app |
-| `app.c`, `.h` | 2493 | Start order, setup flow, saved Wi-Fi, running the commands Muse calls (`on_ws_command`), boot confirmation |
+| `app.c`, `.h` | 2505 | Start order, setup flow, saved Wi-Fi, running the commands Muse calls (`on_ws_command`), boot confirmation |
 | `stack_monitor.c`, `.h` | 80 | Logs how much stack each task has left |
 
 ### Setup and pairing over Bluetooth
@@ -65,7 +65,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `noise_control.cpp`, `.h` | 2081 | The live connection: connect, register commands, receive calls, send caption requests |
+| `noise_control.cpp`, `.h` | 2133 | The live connection: connect, register commands, receive calls, send caption requests and answers |
 | `vm_api.c`, `.h` | 600 | HTTPS calls: device tokens and the list of Muse VMs |
 | `vm_connect.h` | 79 | Builds the connection parameters |
 | `noise_upgrade.h` | 157 | WebSocket upgrade helper |
@@ -75,18 +75,18 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 230 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 384 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 498 | Reads the buttons and decides what each press does on the screen |
-| `pocket_actions.cpp` | 322 | What the presses do: toasts, quotes, captions, opening apps |
+| `pocket_ui.h` | 240 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 415 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 526 | Reads the buttons and decides what each press does on the screen |
+| `pocket_actions.cpp` | 372 | What the presses do: toasts, quotes, captions, opening apps |
 | `pocket_screens.cpp` | 271 | What each screen shows |
-| `pocket_draw.cpp` | 232 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
-| `pocket_render.cpp` | 136 | Sends each frame to the panel; goes to sleep |
+| `pocket_draw.cpp` | 260 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
+| `pocket_render.cpp` | 141 | Sends each frame to the panel; goes to sleep |
 | `button.c`, `.h` | 135 | Side Left once more, for pairing and setup: tap, double tap, 5-second hold |
 | `led_status.h` | 60 | SDK display API, implemented in `pocket_status.cpp` |
-| `pocket.h` | 81 | Functions Pocket files and SDK files call on each other |
+| `pocket.h` | 88 | Functions Pocket files and SDK files call on each other |
 | `pocket_apps.h` | 43 | Mini-app list and menu movement |
-| `pocket_icons.h` | 482 | The icons, drawn as text |
+| `pocket_icons.h` | 500 | The icons, drawn as text |
 | `pocket_app_graphics.h` | 63 | Which art each app uses; when a caption triggers the wave |
 | `pocket_app_art.h` | 10862 | Generated art. Do not edit; change `gen_app_art.py` |
 | `pocket_quotes.h` | 54 | The quotes and the picker |
@@ -112,13 +112,13 @@ Names shared between these files are declared in `pocket_ui.h`, inside `namespac
 
 | Job | File | Functions |
 | --- | --- | --- |
-| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_battery`, `draw_app_art`, `draw_wave_overlay`, `default_character` |
+| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_battery`, `draw_app_art`, `draw_wave_overlay`, `draw_question_mark`, `default_character` |
 | The screens | `pocket_screens.cpp` | `compose` draws every screen; `connection` picks the connection text |
 | Render task | `pocket_render.cpp` | `render_task`, `encode`, `notify`, `request_frame`, `await_frame`, `sleep_now` |
-| Actions | `pocket_actions.cpp` | `open_settings`, `open_apps`, `open_quotes`, `open_history`, `show_quote`, `show_caption`, `ask_muse`, `ask_again`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `go_back`, `leave_muse`, `activate_settings_row` |
+| Actions | `pocket_actions.cpp` | `open_settings`, `open_apps`, `open_quotes`, `open_history`, `show_quote`, `show_caption`, `ask_muse`, `ask_again`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `go_back`, `leave_muse`, `activate_settings_row`, `answer_question`, `dismiss_question`, `close_question` |
 | Button handling | `pocket_buttons.cpp` | `current_controls` says what each button does on the current screen; `input_task`, `read_controls`, `control_for`; `read_battery` reads the battery gauge, and `restart_gauge` restarts it if it stopped |
 | Settings and hardware | `pocket_status.cpp` | `load_settings`, `save_settings`, `peripherals_init` |
-| API other files call | `pocket_status.cpp` | `led_status_*`, `pocket_set_status`, `pocket_toast`, `pocket_image_begin`, `pocket_image_complete`, `pocket_image_abort`, `pocket_local_boot_ready` |
+| API other files call | `pocket_status.cpp` | `led_status_*`, `pocket_set_status`, `pocket_question`, `pocket_toast`, `pocket_image_begin`, `pocket_image_complete`, `pocket_image_abort`, `pocket_local_boot_ready` |
 
 ## Four traces
 
@@ -199,6 +199,7 @@ Image, `display.draw_url`:
 | The Wi-Fi screen | `pocket_screens.cpp: compose_wifi` and `compose_setup_wifi`. What it does: `app.c: wifi_request_task` |
 | The phone page for a new network | `wifi_setup.c: send_form` |
 | How often it looks for Wi-Fi after a drop | `wifi_watch.h`. What it does then: `app.c: look_for_wifi` |
+| A question from Muse (`pocket.ask`) | The command: `app.c: on_ws_command`, and its description in `noise_control.cpp: build_register_json`. The screen: the `question` branch of `pocket_screens.cpp: compose`. The buttons: `pocket_buttons.cpp: current_controls`. The answer: `pocket_actions.cpp: answer_question`, sent by `noise_control.cpp: pocket_answer` and `run_session`. How long it must be up first: `QUESTION_READ_US` in `pocket_ui.h` |
 | The battery and the charging bolt | Drawing: `pocket_draw.cpp: draw_battery`. Reading the percentage: `pocket_buttons.cpp: read_battery`. Reading the charger: `input_task`, same file, with `PIN_CHARGING` and `CHARGING_SETTLE_US` in `pocket_ui.h` |
 | When it goes to sleep by itself | `IDLE_SLEEP_US` in `pocket_ui.h`. What keeps it awake: `pocket_buttons.cpp: idle_too_long` |
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
@@ -248,7 +249,7 @@ The Apps menu fits 8 rows, and there are 8 now. A ninth would run into the messa
 | `locked([&] { ... });` | Read or change state with no redraw. It returns what the body returns |
 | `Locked hold;` | Hold the lock until the end of the enclosing block |
 
-**Never call something that takes the lock from inside a locked block.** The lock is not recursive, so the task would wait for itself forever. These take it: `update` and `locked` themselves, everything in `pocket_actions.cpp`, `request_frame`, `await_frame`, `sleep_now`, and the API calls that touch screen state, such as `pocket_set_status`, `pocket_toast` and `led_status_set_state`. So does `save_settings`.
+**Never call something that takes the lock from inside a locked block.** The lock is not recursive, so the task would wait for itself forever. These take it: `update` and `locked` themselves, everything in `pocket_actions.cpp` except `close_question` (call that one with the lock held), `request_frame`, `await_frame`, `sleep_now`, and the API calls that touch screen state, such as `pocket_set_status`, `pocket_toast` and `led_status_set_state`. So does `save_settings`.
 
 `notify` does not take it. `current_controls` does not either: call it with the lock held. To change state and then call something that takes the lock, finish the locked block first, as `activate_settings_row` does.
 
