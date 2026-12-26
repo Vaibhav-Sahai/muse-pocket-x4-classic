@@ -126,13 +126,13 @@ the [local checks](CONTRIBUTING.md#local-checks) before you open a pull request.
 ## What has been tested
 
 One physical X4 Classic, installed through CrossPoint 2.0.0 x4c: starting, pairing, the
-character and captions, and the battery level. The charging bolt has only been tried in the
-simulator.
+character and captions, and the battery level.
 
 The reader comes with one of three display panels (SSD1677, UC8179 or UC8279). All three
 have drivers here, but we do not know which one that reader had, so none is confirmed.
 Images are black and white, and captions are plain ASCII. Updates over the air are turned
-off, because they would overwrite CrossPoint.
+off, because they would overwrite CrossPoint. The charging bolt has only been tried in the
+simulator.
 
 ## Legal
 
