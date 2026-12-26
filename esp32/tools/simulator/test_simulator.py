@@ -204,6 +204,29 @@ class Buttons(Simulated):
         self.assertEqual(reader.state()["connection"], "Connected to Muse")
         self.assert_clean(reader)
 
+    def test_the_sleeping_screen_keeps_the_last_caption(self):
+        def rows(frame, top, count=4): # that many lines of a caption
+            return frame[top * 480:(top + count * 32) * 480]
+
+        reader = self.ready()
+        reader.press("power", seconds=3.5, wait=6)
+        blank = bytes([255]) * (800 - 668) * 480
+        self.assertEqual(reader.frame()[668 * 480:], blank) # nothing from Muse yet
+        reader.press("power", wait=20)
+        reader.caption("Reading your notes.\nNext: drafting a reply to Ana, and then the "
+                       "long summary you asked for this morning, all four lines of it.")
+        reader.run(8)
+        awake = reader.frame()
+        self.assertNotEqual(rows(awake, 609), bytes([255]) * 4 * 32 * 480)
+        reader.press("confirm") # asleep it shows the caption, whatever was open
+        reader.press("power", seconds=3.5, wait=6)
+        self.assertTrue(reader.state()["asleep"])
+        asleep = reader.frame()
+        self.assertEqual(rows(asleep, 641), rows(awake, 609))
+        self.assertNotEqual(rows(asleep, 609, 1), bytes([255]) * 32 * 480) # "Last from Muse:"
+        self.assertNotEqual(rows(asleep, 768, 1), bytes([255]) * 32 * 480) # how to wake it
+        self.assert_clean(reader)
+
     def test_sleeps_when_unused(self):
         reader = self.ready()
         reader.press("confirm")
