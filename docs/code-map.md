@@ -75,9 +75,9 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 224 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_ui.h` | 230 | Shared by the six files below: constants, state, lock helpers |
 | `pocket_status.cpp` | 384 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 459 | Reads the buttons and decides what each press does on the screen |
+| `pocket_buttons.cpp` | 497 | Reads the buttons and decides what each press does on the screen |
 | `pocket_actions.cpp` | 322 | What the presses do: toasts, quotes, captions, opening apps |
 | `pocket_screens.cpp` | 271 | What each screen shows |
 | `pocket_draw.cpp` | 232 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
@@ -116,7 +116,7 @@ Names shared between these files are declared in `pocket_ui.h`, inside `namespac
 | The screens | `pocket_screens.cpp` | `compose` draws every screen; `connection` picks the connection text |
 | Render task | `pocket_render.cpp` | `render_task`, `encode`, `notify`, `request_frame`, `await_frame`, `sleep_now` |
 | Actions | `pocket_actions.cpp` | `open_settings`, `open_apps`, `open_quotes`, `open_history`, `show_quote`, `show_caption`, `ask_muse`, `ask_again`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `go_back`, `leave_muse`, `activate_settings_row` |
-| Button handling | `pocket_buttons.cpp` | `current_controls` says what each button does on the current screen; `input_task`, `read_controls`, `control_for`; `i2c_read` reads the battery gauge |
+| Button handling | `pocket_buttons.cpp` | `current_controls` says what each button does on the current screen; `input_task`, `read_controls`, `control_for`; `read_battery` reads the battery gauge, and `restart_gauge` restarts it if it stopped |
 | Settings and hardware | `pocket_status.cpp` | `load_settings`, `save_settings`, `peripherals_init` |
 | API other files call | `pocket_status.cpp` | `led_status_*`, `pocket_set_status`, `pocket_toast`, `pocket_image_begin`, `pocket_image_complete`, `pocket_image_abort`, `pocket_local_boot_ready` |
 
@@ -199,7 +199,7 @@ Image, `display.draw_url`:
 | The Wi-Fi screen | `pocket_screens.cpp: compose_wifi` and `compose_setup_wifi`. What it does: `app.c: wifi_request_task` |
 | The phone page for a new network | `wifi_setup.c: send_form` |
 | How often it looks for Wi-Fi after a drop | `wifi_watch.h`. What it does then: `app.c: look_for_wifi` |
-| The battery and the charging bolt | Drawing: `pocket_draw.cpp: draw_battery`. Reading the charger: `pocket_buttons.cpp: input_task`, with `PIN_CHARGING` and `CHARGING_SETTLE_US` in `pocket_ui.h` |
+| The battery and the charging bolt | Drawing: `pocket_draw.cpp: draw_battery`. Reading the percentage: `pocket_buttons.cpp: read_battery`. Reading the charger: `input_task`, same file, with `PIN_CHARGING` and `CHARGING_SETTLE_US` in `pocket_ui.h` |
 | When it goes to sleep by itself | `IDLE_SLEEP_US` in `pocket_ui.h`. What keeps it awake: `pocket_buttons.cpp: idle_too_long` |
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |

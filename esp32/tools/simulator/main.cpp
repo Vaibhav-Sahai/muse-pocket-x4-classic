@@ -371,6 +371,9 @@ bool run_command(const std::string &line, const std::string &data) {
     words >> command;
     if (command == "battery") {
         words >> sim::world.battery;
+    } else if (command == "gauge") {
+        words >> rest;
+        sim::set_gauge(rest);
     } else if (command == "charging") {
         words >> sim::world.charging;
     } else if (command == "verified") {

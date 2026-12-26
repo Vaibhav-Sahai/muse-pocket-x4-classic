@@ -403,6 +403,44 @@ class Battery(Simulated):
                 self.assertEqual(self.fill(reader), width)
                 self.assert_clean(reader)
 
+    def test_a_sleeping_gauge_is_woken_and_its_old_number_replaced(self):
+        reader = self.ready()
+        reader.set("gauge", "asleep")
+        reader.set("battery", 95)
+        reader.run(75)
+        self.assertEqual(reader.state()["battery"], 95)
+        self.assert_clean(reader)
+
+    def test_a_gauge_asleep_from_the_start_is_woken(self):
+        reader = self.reader()
+        reader.set("gauge", "asleep")
+        reader.restart()
+        reader.run(20)
+        self.assertEqual(reader.state()["battery"], 80)
+        self.assertTrue(any("battery gauge not running" in line for line in reader.log))
+
+    def test_no_percentage_while_the_gauge_does_not_work_and_one_when_it_does(self):
+        for condition in ("stuck", "silent"):
+            with self.subTest(condition=condition):
+                reader = self.ready()
+                reader.set("gauge", condition)
+                reader.run(80)
+                self.assertEqual(reader.state()["battery"], -1)
+                reader.set("gauge", "running")
+                reader.run(65)
+                self.assertEqual(reader.state()["battery"], 80)
+
+    def test_one_failed_reading_keeps_the_percentage(self):
+        reader = self.ready()
+        reader.set("gauge", "silent")
+        while reader.clock() < 62:
+            reader.run(1)
+        self.assertEqual(reader.state()["battery"], 80)
+        reader.set("gauge", "running")
+        reader.set("battery", 70)
+        reader.run(8)
+        self.assertEqual(reader.state()["battery"], 70) # it did fail: an early second reading
+
     def test_the_bolt_shows_only_while_charging(self):
         reader = self.ready()
         self.assertIsNone(self.bolt(reader))
