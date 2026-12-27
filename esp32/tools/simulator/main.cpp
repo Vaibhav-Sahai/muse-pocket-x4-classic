@@ -319,6 +319,7 @@ const char *screen_name() {
 }
 
 const char *const plushie_moods[] = {"new", "happy", "hungry", "lonely", "napping"};
+const char *const plushie_reactions[] = {"calm", "patted", "glad", "ate", "full", "tucked"};
 
 std::string state_json() {
     using namespace pocket_ui;
@@ -340,6 +341,8 @@ std::string state_json() {
         << ", \"charging\": " << flag(charging)
         << ", \"clock\": " << pocket_clock_seconds()
         << ", \"plushie\": " << quoted(plushie_moods[pocket_plushie_mood(&plushie)])
+        << ", \"reaction\": " << quoted(plushie_reactions[plushie_reaction])
+        << ", \"pose\": " << plushie_pose
         << ", \"pats\": " << plushie.pats << ", \"snacks\": " << plushie.snacks
         << ", \"plushie_day\": " << pocket_plushie_day(&plushie)
         << ", \"days_alone\": " << pocket_plushie_days_alone(&plushie)

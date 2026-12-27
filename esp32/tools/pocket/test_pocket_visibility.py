@@ -21,6 +21,13 @@ HARNESS = r"""
 #include "pocket_app_graphics.h"
 #include "pocket_plushie.h"
 
+// Two poses that the screen would show as the same picture.
+static int same_picture(const pocket_plushie_pose_t *a, const pocket_plushie_pose_t *b) {
+    return a->eyes_closed == b->eyes_closed && a->up == b->up && a->right == b->right &&
+           a->hand == b->hand && a->hearts == b->hearts && a->cookie == b->cookie &&
+           a->zs == b->zs && a->cloud == b->cloud;
+}
+
 int main(void) {
     // Quotes: count, ASCII, caption fit, no immediate repeats.
     assert(pocket_quote_count >= 30);
@@ -197,6 +204,56 @@ int main(void) {
     assert(pet.age_s == age + 100 + POCKET_PLUSHIE_CLOCK_SET_S);
     assert(pocket_plushie_tick(&pet, 1800000000u + 2 * POCKET_PLUSHIE_CLOCK_SET_S + 1));
     assert(pet.age_s == age + 100 + POCKET_PLUSHIE_CLOCK_SET_S);
+
+    // What it does about a press: two or three poses, each up for long enough to be seen
+    // and unlike the one before, or the screen would not change. Calm has none.
+    assert(!pocket_plushie_pose(POCKET_PLUSHIE_CALM, 0));
+    assert(!pocket_plushie_pose(POCKET_PLUSHIE_REACTIONS, 0));
+    for (int reaction = POCKET_PLUSHIE_PATTED; reaction < POCKET_PLUSHIE_REACTIONS; reaction++) {
+        assert(!pocket_plushie_pose(reaction, -1));
+        assert(!pocket_plushie_pose(reaction, POCKET_PLUSHIE_POSES));
+        int poses = 0;
+        while (pocket_plushie_pose(reaction, poses)) {
+            const pocket_plushie_pose_t *pose = pocket_plushie_pose(reaction, poses);
+            assert(pose->ms >= 200 && pose->ms <= 2000);
+            assert(pose->hearts <= 3 && pose->zs <= 2);
+            assert(pose->hand <= POCKET_PLUSHIE_HAND_LIFTED);
+            assert(pose->cookie <= POCKET_PLUSHIE_COOKIE_CRUMBS);
+            assert(poses == 0 || !same_picture(pose, pocket_plushie_pose(reaction, poses - 1)));
+            poses++;
+        }
+        assert(poses >= 2);
+    }
+    // A pat: pressed down under the hand with its eyes closed, a hop as the hand lifts, then
+    // standing with hearts. After being lonely the same, with its cloud first and more hearts.
+    for (int reaction = POCKET_PLUSHIE_PATTED; reaction <= POCKET_PLUSHIE_GLAD; reaction++) {
+        const pocket_plushie_pose_t *pat = pocket_plushie_pose(reaction, 0);
+        const pocket_plushie_pose_t *hop = pocket_plushie_pose(reaction, 1);
+        const pocket_plushie_pose_t *last = pocket_plushie_pose(reaction, 2);
+        assert(pat->hand == POCKET_PLUSHIE_HAND_ON_HEAD && pat->eyes_closed && pat->up < 0);
+        assert(hop->hand == POCKET_PLUSHIE_HAND_LIFTED && !hop->eyes_closed && hop->up > 0);
+        assert(last->hand == POCKET_PLUSHIE_HAND_AWAY && last->up == 0 && last->right == 0);
+        assert(pat->hearts < hop->hearts && hop->hearts < last->hearts);
+        assert(pat->cloud == (reaction == POCKET_PLUSHIE_GLAD) && !hop->cloud && !last->cloud);
+    }
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_GLAD, 2)->hearts >
+           pocket_plushie_pose(POCKET_PLUSHIE_PATTED, 2)->hearts);
+    // A snack goes bite by bite; one it does not want stays whole, and it turns both ways.
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_ATE, 0)->cookie == POCKET_PLUSHIE_COOKIE_BITTEN);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_ATE, 1)->cookie == POCKET_PLUSHIE_COOKIE_HALF);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_ATE, 2)->cookie == POCKET_PLUSHIE_COOKIE_CRUMBS);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_FULL, 0)->cookie == POCKET_PLUSHIE_COOKIE_OFFERED);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_FULL, 1)->cookie == POCKET_PLUSHIE_COOKIE_OFFERED);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_FULL, 0)->right < 0);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_FULL, 1)->right > 0);
+    assert(!pocket_plushie_pose(POCKET_PLUSHIE_FULL, 2));
+    // Tucked in, its eyes stay closed and it has one Z more each time. The third comes
+    // with the picture of it napping.
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_TUCKED, 0)->eyes_closed);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_TUCKED, 0)->zs == 1);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_TUCKED, 1)->eyes_closed);
+    assert(pocket_plushie_pose(POCKET_PLUSHIE_TUCKED, 1)->zs == 2);
+    assert(!pocket_plushie_pose(POCKET_PLUSHIE_TUCKED, 2));
 
     printf("all pocket visibility logic tests passed\n");
     return 0;

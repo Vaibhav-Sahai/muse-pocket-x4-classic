@@ -574,6 +574,8 @@ class ButtonBar(Simulated):
             reader.press(button, seconds=seconds, wait=3 - seconds)
         else:
             reader.run(3)
+        if reader.state()["screen"] == "plushie":
+            reader.run(5) # nor the plushie's poses, which a held button starts later
         state = reader.state()
         if state["asleep"]:
             return "asleep"
@@ -960,13 +962,39 @@ class Plushie(Simulated):
         lines = file.read_text().split("\n") if file.exists() else []
         return {key: int(value) for _, key, value in map(str.split, filter(None, lines))}
 
+    def icon(self, frame, left, top, scale=5, upside_down=False):
+        """The icon drawn there at that size, by name. None: no ink there at all."""
+        rows = ["".join("#" if frame[(top + y * scale) * 480 + left + x * scale] == 0 else "."
+                        for x in range(14)) for y in range(14)]
+        art = "".join(reversed(rows) if upside_down else rows)
+        return None if "#" not in art else ICONS.get(art, "not an icon")
+
     def big_icon(self, reader, over_its_head=False):
         """The one beside the plushie's head, or over it."""
-        left, top = (205, 120) if over_its_head else (376, 120)
-        frame = reader.frame()
-        art = "".join("#" if frame[(top + y * 5) * 480 + left + x * 5] == 0 else "."
-                      for y in range(14) for x in range(14))
-        return None if "#" not in art else ICONS.get(art, "not an icon")
+        return self.icon(reader.frame(), *((205, 120) if over_its_head else (376, 120)))
+
+    def ink(self, frame, left, top, size):
+        """How many black pixels a square of the picture has."""
+        return sum(frame[y * 480 + left:y * 480 + left + size].count(0)
+                   for y in range(top, top + size))
+
+    def watch(self, reader, button=None, seconds=9):
+        """Press, and collect each new picture with what the plushie was doing in it, and how
+        many full refreshes there had been by then."""
+        seen, last = [], reader.frame()
+        if button:
+            reader.press(button, wait=0)
+        for _ in range(int(seconds / 0.05)):
+            reader.run(0.05)
+            frame = reader.frame()
+            if frame != last:
+                state = reader.state()
+                seen.append((state["reaction"], state["pose"], frame, state["full_refreshes"]))
+                last = frame
+        return seen
+
+    def poses(self, seen):
+        return [picture[:2] for picture in seen]
 
     def test_a_new_one_wants_a_pat_and_then_food(self):
         reader = self.ready()
@@ -976,27 +1004,130 @@ class Plushie(Simulated):
         self.assertEqual(button_bar(reader), self.BAR)
         self.assertEqual(side_icons(reader), (None, None))
         self.assertIsNone(self.big_icon(reader))
-        reader.press("confirm", wait=2)
+        reader.press("confirm", wait=3.5) # its last pose
         self.assertEqual(self.big_icon(reader), "HEART")
         reader.run(6) # what it did about the pat is over
         self.assertEqual(self.plushie(reader), ("hungry", 1, 0)) # it has never eaten
         self.assertEqual(reader.state()["plushie_day"], 1)
         self.assertEqual(self.big_icon(reader), "COOKIE")
-        hungry = reader.frame()
-        reader.press("bottom_left", wait=2)
-        self.assertEqual(self.big_icon(reader), "COOKIE")
-        self.assertNotEqual(reader.frame(), hungry) # eating it, not thinking of it
-        reader.run(6)
+        reader.press("bottom_left", wait=1.5)
+        self.assertIsNone(self.big_icon(reader)) # eating it, not thinking of it
+        reader.run(8)
         self.assertEqual(self.plushie(reader), ("happy", 1, 1))
         self.assertIsNone(self.big_icon(reader))
         self.assert_clean(reader)
 
+    def test_a_pat_is_a_hand_on_its_head_a_hop_and_a_heart(self):
+        reader = self.ready()
+        self.open(reader)
+        standing = reader.frame()
+        seen = self.watch(reader, "confirm")
+        self.assertEqual(self.poses(seen),
+                         [("patted", 0), ("patted", 1), ("patted", 2), ("calm", 0)])
+        pressed, hop, heart, calm = (picture[2] for picture in seen)
+        # The hand that pats it, fingers down: on its head, then lifted as it hops.
+        self.assertEqual(self.icon(pressed, 205, 169, upside_down=True), "HAND")
+        self.assertEqual(self.icon(hop, 205, 103, upside_down=True), "HAND")
+        self.assertEqual(self.icon(heart, 376, 120), "HEART")
+        self.assertIsNone(self.icon(heart, 205, 103))
+        # Its feet leave the ground for the hop, and only then.
+        ground = lambda frame: self.ink(frame, 180, 458, 12)
+        self.assertEqual((ground(hop), ground(heart) > 0), (0, True))
+        self.assertEqual(ground(heart), ground(standing))
+        self.assertEqual(self.icon(calm, 376, 120), "COOKIE") # and now it is hungry
+        self.assert_clean(reader)
+
+    def test_every_pose_reaches_the_screen_on_every_panel(self):
+        for panel in PANELS:
+            with self.subTest(panel=panel):
+                reader = self.ready(panel)
+                self.open(reader)
+                seen = self.watch(reader, "confirm")
+                self.assertEqual(self.poses(seen),
+                                 [("patted", 0), ("patted", 1), ("patted", 2), ("calm", 0)])
+                seen = self.watch(reader, "bottom_left")
+                self.assertEqual(self.poses(seen),
+                                 [("ate", 0), ("ate", 1), ("ate", 2), ("calm", 0)])
+                self.assert_clean(reader)
+
+    def test_it_eats_its_snack_bite_by_bite(self):
+        reader = self.ready()
+        self.open(reader)
+        reader.press("confirm", wait=8)
+        seen = self.watch(reader, "bottom_left")
+        self.assertEqual(self.poses(seen), [("ate", 0), ("ate", 1), ("ate", 2), ("calm", 0)])
+        bitten, half, crumbs, calm = (picture[2] for picture in seen)
+        # What is left of it, in the square at its mouth where the snack is.
+        left = [self.ink(frame, 252, 314 + down, 56) for frame, down in ((bitten, 4), (half, 0))]
+        self.assertGreater(left[0], left[1] + 200)
+        self.assertGreater(left[1], 400)
+        self.assertEqual(self.icon(crumbs, 376, 120), "HEART")
+        self.assertIsNone(self.icon(calm, 376, 120))
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        self.assert_clean(reader)
+
     def test_it_does_not_eat_when_it_is_not_hungry(self):
         reader = self.cared_for()
+        calm = reader.frame()
+        before = self.saved(reader)
+        seen = self.watch(reader, "bottom_left")
+        self.assertEqual(self.poses(seen)[:2], [("full", 0), ("full", 1)]) # it turns away, twice
+        self.assertNotEqual(seen[0][2], seen[1][2])
+        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
+        self.assertEqual((reader.frame(), self.saved(reader)), (calm, before))
         reader.press("bottom_left", wait=1)
         self.assertEqual(reader.state()["toast"], "It is not hungry")
-        self.assertEqual(self.plushie(reader), ("happy", 1, 1))
         self.assertIsNone(self.big_icon(reader))
+        self.assert_clean(reader)
+
+    def test_a_press_while_it_is_doing_something_starts_over(self):
+        reader = self.ready()
+        self.open(reader)
+        doing = lambda: (reader.state()["reaction"], reader.state()["pose"])
+        pat = [("patted", 0), ("patted", 1), ("patted", 2), ("calm", 0)]
+        reader.press("confirm", wait=1.5)
+        self.assertEqual(doing(), ("patted", 1))
+        reader.press("confirm", wait=0.1)
+        self.assertEqual(doing(), ("patted", 0))
+        # The picture on its way when the button was pressed comes first, then all of them.
+        self.assertEqual(self.poses(self.watch(reader))[-4:], pat)
+        self.assertEqual(self.plushie(reader), ("hungry", 2, 0))
+        reader.press("bottom_left", wait=1.5)
+        self.assertEqual(doing(), ("ate", 1))
+        reader.press("confirm", wait=0.1) # a pat in the middle of its snack
+        self.assertEqual(doing(), ("patted", 0))
+        self.assertEqual(self.poses(self.watch(reader))[-4:], pat)
+        self.assertEqual(self.plushie(reader), ("happy", 3, 1))
+        self.assert_clean(reader)
+
+    def test_the_screen_is_cleaned_only_when_it_has_calmed_down(self):
+        reader = self.ready()
+        self.open(reader)
+        cleaned = reader.state()["full_refreshes"]
+        flashes = 0
+        for _ in range(6): # some twenty fast refreshes
+            for reaction, _, _, full_refreshes in self.watch(reader, "confirm", seconds=10):
+                if full_refreshes > cleaned:
+                    self.assertEqual(reaction, "calm")
+                    flashes += full_refreshes - cleaned
+                    cleaned = full_refreshes
+        self.assertGreaterEqual(flashes, 2) # still as often as anywhere else
+        self.assertEqual(self.plushie(reader), ("hungry", 6, 0))
+        self.assert_clean(reader)
+
+    def test_it_is_calm_again_when_the_app_is_opened(self):
+        reader = self.cared_for()
+        calm = reader.frame()
+        reader.press("confirm", wait=1.5)
+        self.assertEqual(reader.state()["reaction"], "patted")
+        reader.press("back", wait=0.5)
+        reader.press("confirm")
+        self.assertEqual((reader.state()["screen"], reader.state()["reaction"]),
+                         ("plushie", "calm"))
+        reader.run(6)
+        self.assertEqual(self.plushie(reader), ("happy", 2, 1))
+        self.assertEqual(self.big_icon(reader), self.icon(calm, 376, 120))
+        self.assert_clean(reader)
 
     def test_it_is_hungry_again_after_eight_hours(self):
         reader = self.cared_for()
@@ -1024,9 +1155,14 @@ class Plushie(Simulated):
         reader.press("confirm")
         self.assertEqual(self.big_icon(reader, over_its_head=True), "RAIN")
         self.assertEqual(button_bar(reader), self.BAR)
-        reader.press("confirm", wait=2)
-        self.assertEqual(self.big_icon(reader), "HEART")
-        reader.run(6)
+        seen = self.watch(reader, "confirm")
+        self.assertEqual(self.poses(seen), [("glad", 0), ("glad", 1), ("glad", 2), ("calm", 0)])
+        leaving, _, hearts, _ = (picture[2] for picture in seen)
+        # Its cloud is smaller and off to the side, then gone; there are hearts on both sides.
+        self.assertEqual(self.icon(leaving, 402, 108, scale=3), "RAIN")
+        self.assertEqual(self.icon(leaving, 205, 169, upside_down=True), "HAND") # where it was
+        self.assertEqual((self.icon(hearts, 376, 120), self.icon(hearts, 40, 134, scale=3)),
+                         ("HEART", "HEART"))
         state = reader.state()
         self.assertEqual((state["plushie"], state["days_alone"], state["pats"]), ("hungry", 0, 2))
         reader.press("back")
@@ -1035,10 +1171,42 @@ class Plushie(Simulated):
         self.assertNotEqual(reader.frame(), misses_you)
         self.assert_clean(reader)
 
+    def test_it_falls_asleep_a_z_at_a_time(self):
+        reader = self.cared_for()
+        reader.press("power", wait=8) # a clean screen, so the tenth fast refresh is far off
+        cleaned = reader.state()["full_refreshes"]
+        seen = self.watch(reader, "bottom_right")
+        self.assertEqual(self.poses(seen), [("tucked", 0), ("tucked", 1), ("calm", 0)])
+        self.assertEqual(self.plushie(reader), ("napping", 1, 1))
+        # One Z more in each, above and to the right of the last.
+        zs = [[self.ink(frame, left, top, size) > 0
+               for left, top, size in ((350, 224, 24), (376, 184, 40), (412, 130, 56))]
+              for _, _, frame, _ in seen]
+        self.assertEqual(zs, [[True, False, False], [True, True, False], [True, True, True]])
+        # Only the last is drawn clean: it stays up.
+        self.assertEqual([full - cleaned for *_, full in seen], [0, 0, 1])
+        self.assert_clean(reader)
+
+    def test_a_pat_wakes_it_without_a_flash(self):
+        reader = self.cared_for()
+        reader.press("bottom_right", wait=8)
+        cleaned = reader.state()["full_refreshes"]
+        seen = self.watch(reader, "confirm")
+        self.assertEqual(self.poses(seen),
+                         [("patted", 0), ("patted", 1), ("patted", 2), ("calm", 0)])
+        self.assertEqual(seen[2][3], cleaned)
+        # The hand is on its head in the first of them, and the Z are gone.
+        self.assertEqual(self.icon(seen[0][2], 205, 169, upside_down=True), "HAND")
+        zs = [self.ink(seen[0][2], left, top, size)
+              for left, top, size in ((350, 224, 24), (376, 184, 40), (412, 130, 56))]
+        self.assertEqual(zs, [0, 0, 0])
+        self.assertEqual(self.plushie(reader), ("happy", 2, 1))
+        self.assert_clean(reader)
+
     def test_a_nap_lasts_until_a_pat(self):
         reader = self.cared_for()
         awake = reader.frame()
-        reader.press("bottom_right")
+        reader.press("bottom_right", wait=8)
         self.assertEqual(self.plushie(reader), ("napping", 1, 1))
         self.assertEqual(button_bar(reader), ("BACK", "HEART", None, None))
         asleep = reader.frame()

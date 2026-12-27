@@ -481,15 +481,12 @@ void input_task(void *) {
                 notify();
             }
         }
-        // The plushie gets hungry and lonely with the reader's clock, and calms down after
-        // what it did about a press. It is saved after the unlock: flash is slow.
+        // The plushie gets hungry and lonely with the reader's clock, and goes from pose to
+        // pose of what it does about a press. It is saved after the unlock: flash is slow.
         uint32_t clock_s = pocket_clock_seconds();
         bool save_plushie = false;
         bool plushie_changed = locked([&] {
-            bool calmed = plushie_reaction != PLUSHIE_CALM && now >= plushie_reaction_until_us;
-            if (calmed) {
-                plushie_reaction = PLUSHIE_CALM;
-            }
+            bool moved_on = plushie_moves_on(now);
             if (pocket_plushie_tick(&plushie, clock_s) && !plushie_save_at_us) {
                 plushie_save_at_us = now; // its clock started again
             }
@@ -501,7 +498,7 @@ void input_task(void *) {
             bool mood_changed = mood != plushie_mood;
             plushie_mood = mood;
             // Apps says so too, beside its name.
-            return current_view == VIEW_PLUSHIE ? calmed || mood_changed
+            return current_view == VIEW_PLUSHIE ? moved_on || mood_changed
                                                 : current_view == VIEW_APPS && mood_changed;
         });
         if (save_plushie) {

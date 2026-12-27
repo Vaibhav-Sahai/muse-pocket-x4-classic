@@ -75,13 +75,13 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 
 | File | Lines | Job |
 | --- | --- | --- |
-| `pocket_ui.h` | 253 | Shared by the six files below: constants, state, lock helpers |
-| `pocket_status.cpp` | 445 | Shared state, saved settings, screen start-up, the API other files call |
-| `pocket_buttons.cpp` | 573 | Reads the buttons and decides what each press does on the screen |
-| `pocket_actions.cpp` | 420 | What the presses do: toasts, quotes, captions, opening apps |
-| `pocket_screens.cpp` | 356 | What each screen shows |
-| `pocket_draw.cpp` | 265 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
-| `pocket_render.cpp` | 141 | Sends each frame to the panel; goes to sleep |
+| `pocket_ui.h` | 263 | Shared by the six files below: constants, state, lock helpers |
+| `pocket_status.cpp` | 450 | Shared state, saved settings, screen start-up, the API other files call |
+| `pocket_buttons.cpp` | 570 | Reads the buttons and decides what each press does on the screen |
+| `pocket_actions.cpp` | 459 | What the presses do: toasts, quotes, captions, opening apps |
+| `pocket_screens.cpp` | 447 | What each screen shows |
+| `pocket_draw.cpp` | 295 | Drawing helpers: text, rectangles, art, icons, the battery, the button bar |
+| `pocket_render.cpp` | 151 | Sends each frame to the panel; goes to sleep |
 | `button.c`, `.h` | 135 | Side Left once more, for pairing and setup: tap, double tap, 5-second hold |
 | `led_status.h` | 60 | SDK display API, implemented in `pocket_status.cpp` |
 | `pocket.h` | 92 | Functions Pocket files and SDK files call on each other |
@@ -92,7 +92,7 @@ Files named `pocket…` are in `esp32/main/pocket/`; the rest are directly in `e
 | `pocket_quotes.h` | 54 | The quotes and the picker |
 | `pocket_caption_history.h` | 52 | The last 5 captions |
 | `pocket_pomodoro.h` | 112 | Timer logic |
-| `pocket_plushie.h` | 106 | The plushie as a pet: when it is hungry or lonely, and how it counts time |
+| `pocket_plushie.h` | 195 | The plushie as a pet: when it is hungry or lonely, how it counts time, and the poses of what it does about a press |
 | `pixel_font.c`, `.h` | 157 | The bitmap font |
 | `esp32/avatar/happy_anim.c`, `.h` | 142 | Picks the default character: your own, else `plushie.inc`, else a neutral icon. Awake and asleep, shown until Muse sends a character and on the Sleeping screen |
 
@@ -113,7 +113,7 @@ Names shared between these files are declared in `pocket_ui.h`, inside `namespac
 
 | Job | File | Functions |
 | --- | --- | --- |
-| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_battery`, `draw_app_art`, `draw_wave_overlay`, `draw_question_mark`, `default_character` |
+| Drawing helpers | `pocket_draw.cpp` | `rect`, `text`, `centred`, `wrapped`, `luma`, `draw_icon`, `draw_controls`, `draw_notice`, `draw_edge_arrow`, `draw_battery`, `draw_app_art`, `draw_wave_overlay`, `draw_question_mark`, `default_character`, `draw_plushie`, `plushie_head_top`, `draw_zs`, `disc` |
 | The screens | `pocket_screens.cpp` | `compose` draws every screen; `connection` picks the connection text |
 | Render task | `pocket_render.cpp` | `render_task`, `encode`, `notify`, `request_frame`, `await_frame`, `sleep_now` |
 | Actions | `pocket_actions.cpp` | `open_settings`, `open_apps`, `open_quotes`, `open_history`, `show_quote`, `show_caption`, `ask_muse`, `ask_again`, `show_toast`, `show_info_toast`, `show_app`, `launch_app`, `go_back`, `leave_muse`, `activate_settings_row`, `answer_question`, `dismiss_question`, `close_question` |
@@ -206,7 +206,7 @@ Image, `display.draw_url`:
 | Refresh rate choices | `cadences` in `pocket_ui.h` |
 | Quotes | `pocket_quotes.h`. Tests require ASCII and at most 140 characters |
 | Pomodoro lengths | `pocket_pomodoro.h` |
-| The Plushie app | When it is hungry or lonely, and how it counts time: `pocket_plushie.h`. Its presses: `pat_plushie`, `feed_plushie` and `nap_plushie` in `pocket_actions.cpp`. Its screen: `pocket_screens.cpp: compose_plushie`. Its moods over time, and when it is saved: the plushie part of `pocket_buttons.cpp: input_task`, with `PLUSHIE_SAVE_US` in `pocket_ui.h`. What is saved: `pocket_status.cpp: save_settings`. The clock it lives by: `app.c: pocket_clock_seconds` |
+| The Plushie app | When it is hungry or lonely, and how it counts time: `pocket_plushie.h`. Its presses: `pat_plushie`, `feed_plushie` and `nap_plushie` in `pocket_actions.cpp`. Its screen: `pocket_screens.cpp: compose_plushie`. What it does about a press: the poses in `pocket_plushie.h`, which `compose_plushie` and the `draw_plushie_…` functions beside it draw. `pocket_actions.cpp: plushie_moves_on` goes from one pose to the next, once `pocket_render.cpp: render_task` has put it on the screen. Its moods over time, and when it is saved: the plushie part of `pocket_buttons.cpp: input_task`, with `PLUSHIE_SAVE_US` in `pocket_ui.h`. What is saved: `pocket_status.cpp: save_settings`. The clock it lives by: `app.c: pocket_clock_seconds` |
 | App art | `esp32/tools/pocket/gen_app_art.py`, then run it to rewrite `pocket_app_art.h` |
 | Add a mini-app | See below |
 | Add a command Muse can call | `add_command` line in `noise_control.cpp: build_register_json`, and a branch in `app.c: on_ws_command` |

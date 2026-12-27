@@ -73,8 +73,12 @@ void render_task(void *) {
         compose();
         encode();
         bool changed = memcmp(frame, shown, FRAME) != 0;
+        // Fast refreshes leave traces, so every tenth is a full one. That flash waits for
+        // the plushie to finish what it is doing: it would hide most of it.
+        int pose = plushie_pose_composed; // the pose of the plushie in this frame, if any
+        bool clean_up = refreshes >= 10 && !pose;
         // New words may not be on this screen; do not flash it for nothing.
-        bool full = force_full || refreshes >= 10 || (new_words && changed);
+        bool full = force_full || clean_up || (new_words && changed);
         bool go_to_sleep = sleeping;
         int asked = question[0] && !sleeping ? question_number : 0; // the question in this frame
         uint32_t ticket = requested_frame;
@@ -104,7 +108,13 @@ void render_task(void *) {
             pinMode(PIN_SD_POWER, OUTPUT);
             digitalWrite(PIN_SD_POWER, HIGH);
         }
-        locked([&] { finished_frame = ticket; });
+        locked([&] {
+            finished_frame = ticket;
+            if (pose && pose != plushie_pose_drawn) {
+                plushie_pose_drawn = pose;
+                plushie_pose_drawn_us = esp_timer_get_time();
+            }
+        });
         xSemaphoreGive(image_done);
         if (go_to_sleep) {
             vTaskSuspend(nullptr);

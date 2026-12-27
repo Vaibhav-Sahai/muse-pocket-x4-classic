@@ -58,8 +58,13 @@ int64_t wave_phase_us = 0;
 pocket_pomodoro_t pomodoro{};
 bool pomodoro_ready = false;
 pocket_plushie_t plushie{};
-plushie_reaction_t plushie_reaction = PLUSHIE_CALM;
-int64_t plushie_reaction_until_us = 0;
+pocket_plushie_reaction_t plushie_reaction = POCKET_PLUSHIE_CALM;
+int plushie_pose = 0;
+int plushie_pose_number = 0;
+int64_t plushie_pose_us = 0;
+int plushie_pose_composed = 0;
+int plushie_pose_drawn = 0;
+int64_t plushie_pose_drawn_us = 0;
 int64_t plushie_save_at_us = 0;
 i2c_master_dev_handle_t gauge;
 

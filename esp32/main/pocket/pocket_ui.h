@@ -152,11 +152,16 @@ extern int wave_phase;
 extern int64_t wave_phase_us;
 extern pocket_pomodoro_t pomodoro;
 extern bool pomodoro_ready;
-// The Plushie app. What the plushie just did shows for as long as a message does.
-enum plushie_reaction_t { PLUSHIE_CALM, PLUSHIE_PATTED, PLUSHIE_GLAD, PLUSHIE_ATE };
+// The Plushie app. What the plushie does about a press is a few poses, one after the other,
+// each for its time once the screen shows it.
 extern pocket_plushie_t plushie;
-extern plushie_reaction_t plushie_reaction;
-extern int64_t plushie_reaction_until_us;
+extern pocket_plushie_reaction_t plushie_reaction;
+extern int plushie_pose;              // the pose of it that it is in, counting from 0
+extern int plushie_pose_number;       // counts every pose it strikes, to tell them apart
+extern int64_t plushie_pose_us;       // when it struck this one
+extern int plushie_pose_composed;     // the number of the one in the last compose(), else 0
+extern int plushie_pose_drawn;        // the number of the last one that reached the screen
+extern int64_t plushie_pose_drawn_us; // and when
 extern int64_t plushie_save_at_us; // when input_task is to save it; 0 once it has
 extern i2c_master_dev_handle_t gauge;
 
@@ -173,9 +178,13 @@ void text(const char *str, int x, int y, int scale, int max_chars = 80);
 void centred(const char *str, int y, int max_scale);
 void wrapped(const char *str, int y);
 uint8_t luma(uint16_t rgb);
+void disc(int cx, int cy, int radius, uint8_t color);
 void default_character();
 void default_character(bool asleep);
-void draw_icon(pocket_icon_t icon, int x, int y, int scale);
+void draw_plushie(bool eyes_closed, int right, int up);
+int plushie_head_top(bool eyes_closed);
+void draw_zs(int count);
+void draw_icon(pocket_icon_t icon, int x, int y, int scale, bool upside_down = false);
 void draw_controls(const controls_t &controls);
 void draw_notice(const char *message);
 void draw_edge_arrow(bool right_edge, int y);
@@ -216,6 +225,7 @@ void launch_app(pocket_app_id_t id);
 void pat_plushie();
 void feed_plushie();
 void nap_plushie();
+bool plushie_moves_on(int64_t now);
 
 // pocket_buttons.cpp
 controls_t current_controls();
