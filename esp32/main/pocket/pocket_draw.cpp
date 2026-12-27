@@ -80,23 +80,52 @@ uint8_t luma(uint16_t rgb) {
     return (r * 77 + g * 150 + b * 29) >> 8;
 }
 
-// The plushie, or the neutral icon. Asleep, its eyes are closed.
-void default_character(bool asleep) {
-    constexpr int scale = 5, x0 = (W - HAPPY_ANIM_WIDTH * scale) / 2, y0 = AVATAR_Y + 70;
-    const uint8_t *pixels = happy_anim_frames[asleep ? 1 : 0];
+namespace {
+constexpr int PLUSHIE_SCALE = 5, PLUSHIE_X = (W - HAPPY_ANIM_WIDTH * PLUSHIE_SCALE) / 2,
+              PLUSHIE_Y = AVATAR_Y + 70;
+}
+
+// The plushie, or the neutral icon, this far from where it stands. It has two pictures:
+// awake, and with its eyes closed.
+void draw_plushie(bool eyes_closed, int right, int up) {
+    const uint8_t *pixels = happy_anim_frames[eyes_closed ? 1 : 0];
     for (int y = 0; y < HAPPY_ANIM_HEIGHT; ++y) {
         for (int x = 0; x < HAPPY_ANIM_WIDTH; ++x) {
             uint8_t c = pixels[y * HAPPY_ANIM_WIDTH + x];
             uint16_t be = happy_anim_palette[c];
-            rect(x0 + x * scale, y0 + y * scale, scale, scale,
-                 c ? luma((be >> 8) | (be << 8)) : 255);
+            rect(PLUSHIE_X + right + x * PLUSHIE_SCALE, PLUSHIE_Y - up + y * PLUSHIE_SCALE,
+                 PLUSHIE_SCALE, PLUSHIE_SCALE, c ? luma((be >> 8) | (be << 8)) : 255);
         }
     }
-    if (asleep) {
-        text("Z", 350, y0 + 50, 3);
-        text("Z", 376, y0 + 10, 5);
-        text("Z", 412, y0 - 44, 7);
+}
+
+// How far down the canvas the top of its head is where it stands: the first row of that
+// picture with ink in the middle, whatever the art.
+int plushie_head_top(bool eyes_closed) {
+    const uint8_t *pixels = happy_anim_frames[eyes_closed ? 1 : 0];
+    constexpr int middle = HAPPY_ANIM_WIDTH / 2, reach = 4;
+    for (int y = 0; y < HAPPY_ANIM_HEIGHT; ++y) {
+        for (int x = middle - reach; x <= middle + reach; ++x) {
+            if (pixels[y * HAPPY_ANIM_WIDTH + x]) {
+                return PLUSHIE_Y + y * PLUSHIE_SCALE;
+            }
+        }
     }
+    return PLUSHIE_Y;
+}
+
+// What it has slept: up to three Z, each bigger and higher.
+void draw_zs(int count) {
+    constexpr int x[] = {350, 376, 412}, y[] = {50, 10, -44}, scale[] = {3, 5, 7};
+    for (int i = 0; i < count && i < 3; ++i) {
+        text("Z", x[i], PLUSHIE_Y + y[i], scale[i]);
+    }
+}
+
+// As the main and Sleeping screens have it. Asleep, its eyes are closed.
+void default_character(bool asleep) {
+    draw_plushie(asleep, 0, 0);
+    draw_zs(asleep ? 3 : 0);
 }
 
 // As it is on the main screen and, eyes closed, on the Sleeping screen.
@@ -104,13 +133,14 @@ void default_character() {
     default_character(sleeping);
 }
 
-void draw_icon(pocket_icon_t icon, int x, int y, int scale) {
+void draw_icon(pocket_icon_t icon, int x, int y, int scale, bool upside_down) {
     if (icon == POCKET_ICON_NONE) {
         return;
     }
     for (int row = 0; row < POCKET_ICON_SIZE; ++row) {
+        const char *art = pocket_icons[icon - 1][upside_down ? POCKET_ICON_SIZE - 1 - row : row];
         for (int col = 0; col < POCKET_ICON_SIZE; ++col) {
-            if (pocket_icons[icon - 1][row][col] == '#') {
+            if (art[col] == '#') {
                 rect(x + col * scale, y + row * scale, scale, scale, 0);
             }
         }
@@ -200,7 +230,6 @@ void draw_app_art(pocket_art_id_t art, int x, int y, int size) {
     }
 }
 
-namespace {
 void disc(int cx, int cy, int radius, uint8_t color) {
     for (int row = -radius; row <= radius; ++row) {
         for (int col = -radius; col <= radius; ++col) {
@@ -211,6 +240,7 @@ void disc(int cx, int cy, int radius, uint8_t color) {
     }
 }
 
+namespace {
 void bubble(int cx, int cy, int radius) {
     disc(cx, cy, radius + 4, 255); // clear of whatever the character is
     disc(cx, cy, radius, 0);

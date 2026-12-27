@@ -125,42 +125,132 @@ void compose_wifi() {
                                                                                  : nullptr);
 }
 
-// The Plushie app: the plushie, how it feels or what it just did, and what it remembers.
+// What is around the plushie in a pose: the hand that pats it, hearts, its snack. Drawn over
+// it, never into it.
+void draw_plushie_hand(const pocket_plushie_pose_t &pose) {
+    constexpr int scale = 5, size = POCKET_ICON_SIZE * scale;
+    if (pose.hand == POCKET_PLUSHIE_HAND_AWAY) {
+        return;
+    }
+    int head = plushie_head_top(pose.eyes_closed) - pose.up;
+    int gap = pose.hand == POCKET_PLUSHIE_HAND_ON_HEAD ? -4 : 24; // its fingers rest on the head
+    draw_icon(POCKET_ICON_HAND, (W - size) / 2 + pose.right, head - gap - size, scale, true);
+}
+
+// One rises beside its head; then the big one is there, and little ones around it.
+void draw_plushie_hearts(int hearts) {
+    if (hearts == 1) {
+        draw_icon(POCKET_ICON_HEART, 398, AVATAR_Y + 80, 3);
+    }
+    if (hearts >= 2) {
+        draw_icon(POCKET_ICON_HEART, 376, AVATAR_Y + 16, 5);
+        draw_icon(POCKET_ICON_HEART, 436, AVATAR_Y + 96, 2);
+    }
+    if (hearts >= 3) {
+        draw_icon(POCKET_ICON_HEART, 40, AVATAR_Y + 30, 3);
+        draw_icon(POCKET_ICON_HEART, 84, AVATAR_Y + 84, 2);
+    }
+}
+
+void draw_crumb(int x, int y) {
+    rect(x - 2, y - 2, 9, 9, 255);
+    rect(x, y, 5, 5, 0);
+}
+
+// Held out to it, or at its mouth with the bites it has taken out of the side nearest.
+void draw_plushie_snack(const pocket_plushie_pose_t &pose) {
+    constexpr int scale = 4, half = POCKET_ICON_SIZE * scale / 2, bite = 13;
+    if (pose.cookie == POCKET_PLUSHIE_COOKIE_NONE) {
+        return;
+    }
+    bool offered = pose.cookie == POCKET_PLUSHIE_COOKIE_OFFERED;
+    int cx = offered ? 420 : W / 2 + 40 + pose.right;
+    int cy = AVATAR_Y + (offered ? 214 : 238) - pose.up;
+    if (pose.cookie != POCKET_PLUSHIE_COOKIE_CRUMBS) {
+        disc(cx, cy, half + 4, 255); // clear of its face
+        draw_icon(POCKET_ICON_COOKIE, cx - half, cy - half, scale);
+    }
+    if (pose.cookie == POCKET_PLUSHIE_COOKIE_BITTEN || pose.cookie == POCKET_PLUSHIE_COOKIE_HALF) {
+        disc(cx - 22, cy - 18, bite, 255);
+    }
+    if (pose.cookie == POCKET_PLUSHIE_COOKIE_HALF) {
+        disc(cx - 28, cy + 6, bite, 255);
+        disc(cx - 2, cy - 28, bite, 255);
+        draw_crumb(cx - 40, cy + 34);
+        draw_crumb(cx - 20, cy + 46);
+    }
+    if (pose.cookie == POCKET_PLUSHIE_COOKIE_CRUMBS) {
+        draw_crumb(cx - 34, cy + 4);
+        draw_crumb(cx - 6, cy + 16);
+        draw_crumb(cx - 44, cy + 36);
+        draw_crumb(cx - 18, cy + 46);
+        draw_crumb(cx + 10, cy + 40);
+    }
+}
+
+// What the Plushie screen says while it is doing something about a press.
+const char *plushie_says(const pocket_plushie_pose_t &pose) {
+    switch (plushie_reaction) {
+    case POCKET_PLUSHIE_PATTED:
+        return "Pat pat!";
+    case POCKET_PLUSHIE_GLAD:
+        return "So glad you are back!";
+    case POCKET_PLUSHIE_ATE:
+        return pose.cookie == POCKET_PLUSHIE_COOKIE_CRUMBS ? "Yum!" : "Nom nom";
+    case POCKET_PLUSHIE_FULL:
+        return "No, thank you";
+    case POCKET_PLUSHIE_TUCKED:
+        return "Getting sleepy";
+    default:
+        return "";
+    }
+}
+
+// The Plushie app: the plushie, how it feels or what it is doing, and what it remembers.
 void compose_plushie() {
     constexpr int icon_scale = 5, icon_size = POCKET_ICON_SIZE * icon_scale;
-    constexpr int icon_y = AVATAR_Y + 16;
-    int icon_x = 376; // beside its head, where a wave would be
+    constexpr int icon_x = 376, icon_y = AVATAR_Y + 16; // beside its head, where a wave would be
     centred("Plushie", 60, 4);
     pocket_plushie_mood_t mood = pocket_plushie_mood(&plushie);
-    default_character(mood == POCKET_PLUSHIE_NAPPING);
+    // As it stands or sleeps, or the pose of what it is doing about a press.
+    const pocket_plushie_pose_t *doing = pocket_plushie_pose(plushie_reaction, plushie_pose);
+    pocket_plushie_pose_t pose = {};
+    pose.eyes_closed = mood == POCKET_PLUSHIE_NAPPING;
+    pose.zs = pose.eyes_closed ? 3 : 0;
+    if (doing) {
+        pose = *doing;
+        plushie_pose_composed = plushie_pose_number;
+    }
+    draw_plushie(pose.eyes_closed, pose.right, pose.up);
+    draw_zs(pose.zs);
+    draw_plushie_hand(pose);
+    draw_plushie_hearts(pose.hearts);
+    draw_plushie_snack(pose);
+    if (pose.cloud) {
+        draw_icon(POCKET_ICON_RAIN, 402, AVATAR_Y + 4, 3); // smaller, and off to the side
+    }
     char feeling[40] = "", second[40] = "", third[48] = "";
-    pocket_icon_t icon = POCKET_ICON_NONE;
-    if (plushie_reaction == PLUSHIE_ATE) {
-        snprintf(feeling, sizeof(feeling), "Yum!");
-        icon = POCKET_ICON_COOKIE;
-    } else if (plushie_reaction != PLUSHIE_CALM) {
-        snprintf(feeling, sizeof(feeling), "%s",
-                 plushie_reaction == PLUSHIE_GLAD ? "So glad you are back!" : "Pat pat!");
-        icon = POCKET_ICON_HEART;
+    if (doing) {
+        snprintf(feeling, sizeof(feeling), "%s", plushie_says(pose));
     } else if (mood == POCKET_PLUSHIE_NAPPING) {
         snprintf(feeling, sizeof(feeling), "Napping");
-        snprintf(second, sizeof(second), "A pat wakes it");
     } else if (mood == POCKET_PLUSHIE_NEW) {
         snprintf(feeling, sizeof(feeling), "Say hello with a pat");
     } else if (mood == POCKET_PLUSHIE_LONELY) {
         snprintf(feeling, sizeof(feeling), "It missed you");
         snprintf(second, sizeof(second), "%d days without you",
                  pocket_plushie_days_alone(&plushie));
-        icon = POCKET_ICON_RAIN;
-        icon_x = (W - icon_size) / 2; // over its head
+        draw_icon(POCKET_ICON_RAIN, (W - icon_size) / 2, icon_y, icon_scale); // over its head
     } else if (mood == POCKET_PLUSHIE_HUNGRY) {
         snprintf(feeling, sizeof(feeling), "It is hungry");
-        icon = POCKET_ICON_COOKIE;
+        draw_icon(POCKET_ICON_COOKIE, icon_x, icon_y, icon_scale);
         text("?", icon_x + icon_size + 6, icon_y + 16, 4); // it has none yet
     } else {
         snprintf(feeling, sizeof(feeling), "It is happy");
     }
-    draw_icon(icon, icon_x, icon_y, icon_scale);
+    if (mood == POCKET_PLUSHIE_NAPPING) {
+        snprintf(second, sizeof(second), "A pat wakes it");
+    }
     if (pocket_plushie_met(&plushie)) {
         if (!second[0]) {
             snprintf(second, sizeof(second), "Day %d together", pocket_plushie_day(&plushie));
@@ -178,6 +268,7 @@ void compose_plushie() {
 
 void compose() {
     memset(canvas, 255, W * H);
+    plushie_pose_composed = 0; // until compose_plushie() draws one
     text("MUSE POCKET", 24, 20, 2);
     draw_battery();
     if (sleeping) {

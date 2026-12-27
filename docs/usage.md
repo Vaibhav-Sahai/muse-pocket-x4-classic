@@ -199,6 +199,19 @@ has sent its own picture for the main screen, the plushie is the one here.
 - **It remembers:** the day of your time together and every pat and snack are kept through
   sleep and restarts.
 
+It does something about each press, in two or three pictures:
+
+- **A pat:** a hand presses it down and its eyes close, it hops as the hand lifts, and a
+  heart appears. If it had been lonely, its cloud drifts off first and there are more hearts.
+- **A snack:** it eats the cookie bite by bite, down to the crumbs. If it is not hungry, it
+  turns away from the cookie, one way and the other.
+- **A nap:** its eyes close and the Z appear one at a time.
+
+The screen takes most of a second to change to each picture, so a press takes about four
+seconds to play out. A press before it is over starts again from the first picture. The
+full refresh that clears the traces of the fast ones waits until the plushie is calm
+again, which is after about every third press.
+
 Time is counted on the reader's own clock, which runs on while the reader sleeps. The
 reader does not know the date. If the battery runs empty, the plushie cannot tell how long
 that lasted, so that time does not count.

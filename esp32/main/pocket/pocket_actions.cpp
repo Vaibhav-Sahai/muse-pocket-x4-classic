@@ -376,31 +376,71 @@ void launch_app(pocket_app_id_t id) {
     }
 }
 
-// The Plushie app. What it does about each press shows for as long as a message, and
-// input_task saves it a little after the last one. Call it with the lock held.
-static void plushie_reacts(plushie_reaction_t reaction) {
+// The Plushie app. What it does about a press is a few poses, starting here. A press during
+// them starts over. Call it with the lock held.
+static void plushie_strikes(int pose) {
+    plushie_pose = pose;
+    plushie_pose_number++;
+    plushie_pose_us = esp_timer_get_time();
+}
+
+static void plushie_reacts(pocket_plushie_reaction_t reaction) {
     plushie_reaction = reaction;
-    plushie_reaction_until_us = esp_timer_get_time() + TOAST_US;
+    plushie_strikes(0);
+}
+
+// Moves it on to its next pose, or back to calm after the last, once this one has been on
+// the screen for its time. Each pose waits for the screen, however slow it is, so none is
+// skipped; one the screen never shows is given up after FRAME_TIMEOUT_US. Leaving the app
+// ends it. Returns true if the screen is to be redrawn. Call it with the lock held, often.
+bool plushie_moves_on(int64_t now) {
+    if (plushie_reaction == POCKET_PLUSHIE_CALM) {
+        return false;
+    }
+    const pocket_plushie_pose_t *pose = pocket_plushie_pose(plushie_reaction, plushie_pose);
+    int64_t stays_us = pose ? pose->ms * 1000LL : 0;
+    bool here = current_view == VIEW_PLUSHIE;
+    bool shown = plushie_pose_drawn == plushie_pose_number;
+    bool over = shown ? now - plushie_pose_drawn_us >= stays_us
+                      : now - plushie_pose_us >= FRAME_TIMEOUT_US;
+    if (here && !over) {
+        return false;
+    }
+    if (here && pocket_plushie_pose(plushie_reaction, plushie_pose + 1)) {
+        plushie_strikes(plushie_pose + 1);
+        return true;
+    }
+    // Asleep it stays as it is for long, so that picture is drawn clean.
+    force_full = force_full || (here && plushie_reaction == POCKET_PLUSHIE_TUCKED);
+    plushie_reaction = POCKET_PLUSHIE_CALM;
+    plushie_pose = 0;
+    return here;
+}
+
+// input_task saves it a little after the last pat or snack. Call it with the lock held.
+static void save_plushie_soon() {
     plushie_save_at_us = esp_timer_get_time() + PLUSHIE_SAVE_US;
 }
 
+// A pat also wakes it. The poses are fast refreshes, with no flash between its two pictures.
 void pat_plushie() {
     uint32_t clock_s = pocket_clock_seconds();
     update([&] {
-        force_full = force_full || plushie.napping; // its eyes open: a different picture
         bool missed_you = pocket_plushie_pat(&plushie, clock_s);
-        plushie_reacts(missed_you ? PLUSHIE_GLAD : PLUSHIE_PATTED);
+        plushie_reacts(missed_you ? POCKET_PLUSHIE_GLAD : POCKET_PLUSHIE_PATTED);
+        save_plushie_soon();
     });
 }
 
 void feed_plushie() {
     uint32_t clock_s = pocket_clock_seconds();
     bool ate = locked([&] {
-        if (!pocket_plushie_feed(&plushie, clock_s)) {
-            return false;
+        bool hungry = pocket_plushie_feed(&plushie, clock_s);
+        plushie_reacts(hungry ? POCKET_PLUSHIE_ATE : POCKET_PLUSHIE_FULL);
+        if (hungry) {
+            save_plushie_soon();
         }
-        plushie_reacts(PLUSHIE_ATE);
-        return true;
+        return hungry;
     });
     if (ate) {
         notify();
@@ -413,8 +453,7 @@ void feed_plushie() {
 void nap_plushie() {
     update([&] {
         pocket_plushie_nap(&plushie);
-        plushie_reaction = PLUSHIE_CALM;
-        force_full = true;
+        plushie_reacts(POCKET_PLUSHIE_TUCKED);
     });
 }
 } // namespace pocket_ui

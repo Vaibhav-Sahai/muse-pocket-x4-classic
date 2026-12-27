@@ -38,6 +38,16 @@ def save_screens(panel, folder, ghosting):
                 reader.run(0.05)
             raise RuntimeError("the screen did not change")
 
+        def poses(button, name):
+            """A picture of each pose the plushie strikes about a press, until it is calm."""
+            until_redrawn(reader.press, button, 0.15, 0)
+            pose = 1
+            while reader.state()["reaction"] != "calm":
+                save(f"{name}-{pose}")
+                until_redrawn(reader.run, 0.05)
+                pose += 1
+            reader.run(8)
+
         def open_app(row):
             reader.press("confirm")
             while reader.state()["row"] != row: # Apps opens on the row it was left on
@@ -86,14 +96,16 @@ def save_screens(panel, folder, ghosting):
                 reader.press("confirm")
                 save("pomodoro-paused")
             if name == "plushie":
-                until_redrawn(reader.press, "confirm", 0.15, 0)
-                save("plushie-pat")
-                reader.run(8) # until it has calmed down
+                poses("confirm", "plushie-pat")
                 save("plushie-hungry")
+                poses("bottom_left", "plushie-snack")
+                save("plushie-happy")
+                poses("bottom_left", "plushie-not-hungry")
                 until_redrawn(reader.skip, 3 * 86400)
                 reader.run(2)
                 save("plushie-lonely")
-                reader.press("bottom_right")
+                poses("confirm", "plushie-glad")
+                poses("bottom_right", "plushie-nap")
                 save("plushie-napping")
             for _ in range(3): # back to the main screen, from wherever this app left us
                 if reader.state()["screen"] == "main":
